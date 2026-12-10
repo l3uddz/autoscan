@@ -28,8 +28,8 @@ Local development and CI SHALL use the Go, `golangci-lint`, `deadcode`, and `gor
 - **THEN** `.golangci.yml` does not force removal of cross-platform type conversions required by `darwin`
 
 ### Requirement: Whole-Program Dead Code Gate
-`mise run lint` SHALL run `deadcode ./cmd/autoscan` to verify that no production function included in the active build configuration is unreachable from `main()`.
+`mise run lint` SHALL run `deadcode ./cmd/autoscan` to verify that no non-generated production function compiled in the active build configuration is unreachable from `main()`.
 
 #### Scenario: Function referenced only by tests fails dead-code check
-- **WHEN** a production function compiled in the active build configuration is called only from `_test.go` files and is unreachable from `./cmd/autoscan`
+- **WHEN** a non-generated production function compiled in the active build configuration is called only from `_test.go` files and is unreachable from `./cmd/autoscan`
 - **THEN** `deadcode ./cmd/autoscan` reports the unreachable function and fails `mise run lint`

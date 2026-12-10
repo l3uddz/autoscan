@@ -6,7 +6,7 @@ Defines local filesystem monitoring, recursive directory watch management, stale
 ## Requirements
 
 ### Requirement: Per-Path Configuration, Rewriting, and Filtering
-An inotify trigger SHALL reject empty configured paths at initialization, apply path-specific rewrite rules ahead of trigger-wide rewrite rules (first match wins), combine path and trigger include/exclude filters so any matching exclude rejects the rewritten path and any matching include allows it when includes are non-empty, and select the longest matching watched root when multiple configured paths overlap.
+An inotify trigger SHALL reject empty configured paths at initialization, apply path-specific rewrite rules ahead of trigger-wide rewrite rules (first match wins), combine path and trigger include/exclude filters so any matching exclude rejects the rewritten path and any matching include allows it when includes are non-empty, and select the longest matching watched root of the same path form (absolute or relative) when multiple configured paths overlap.
 
 #### Scenario: Empty path rejected at startup
 - **WHEN** an inotify trigger configuration contains a `paths` entry with an empty `path`
@@ -17,7 +17,7 @@ An inotify trigger SHALL reject empty configured paths at initialization, apply 
 - **THEN** the first matching rewrite rule wins with path rewrites checked before trigger rewrites, any matching path or trigger exclude rejects the rewritten path, and any matching path or trigger include qualifies when the combined include list is non-empty
 
 ### Requirement: Resilient Recursive Watching and Stale Watch Eviction
-Each configured root SHALL be watched independently with exponential retry backoff (5s doubling up to 5m) on root failures or `ENOSPC`, skip unreadable/missing subdirectories below the root with a warning, evict stale watches when directories are removed or (on platforms that supply file IDs) when a watched directory keeps the same inode at a new path, and automatically re-watch a configured root if it is removed or renamed.
+Each root SHALL be watched independently with exponential backoff (5s to 5m) on root walk failures (including `ENOSPC`), log `ENOSPC` on newly created subdirectory walks without retrying, skip unreadable subdirectories with a warning, evict stale watches on removal or (where file IDs exist) same-inode moves, and re-watch removed or renamed roots.
 
 #### Scenario: Root removed and recreated
 - **WHEN** a watched root directory is removed or renamed while running
@@ -36,7 +36,7 @@ Pending inotify folder path strings SHALL be debounced for 10 seconds per exact 
 
 #### Scenario: Burst of events debounced into one scan
 - **WHEN** multiple filesystem events queue the same path string within 10 seconds
-- **THEN** that path is submitted to the processor once after 10 seconds of quiet
+- **THEN** that path produces one initial submission to the processor after 10 seconds of quiet (retrying with backoff if the processor returns an error)
 
 #### Scenario: Pending scans flushed on best-effort basis during shutdown
 - **WHEN** the trigger context is canceled while debounced scans are still in memory
