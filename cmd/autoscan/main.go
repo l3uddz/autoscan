@@ -24,7 +24,6 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"github.com/l3uddz/autoscan"
-	"github.com/l3uddz/autoscan/migrate"
 	"github.com/l3uddz/autoscan/processor"
 	ast "github.com/l3uddz/autoscan/targets/autoscan"
 	"github.com/l3uddz/autoscan/targets/emby"
@@ -51,10 +50,7 @@ type config struct {
 	Anchors    []string     `yaml:"anchors"`
 
 	// Authentication for the webhook triggers
-	Auth struct {
-		Username string `yaml:"username"`
-		Password string `yaml:"password"`
-	} `yaml:"authentication"`
+	Auth authConfig `yaml:"authentication"`
 
 	// Triggers
 	Triggers struct {
@@ -168,12 +164,6 @@ func run(version string) error {
 		}
 	}()
 
-	// migrator
-	mg, err := migrate.New(db, "migrations")
-	if err != nil {
-		return fmt.Errorf("initialise migrator: %w", err)
-	}
-
 	// processor
 	proc, err := processor.New(processor.Config{
 		Anchors:    c.Anchors,
@@ -181,7 +171,6 @@ func run(version string) error {
 		ScanDelay:  time.Duration(c.ScanDelay),
 		Targets:    targets,
 		DB:         db,
-		Migrator:   mg,
 	})
 	if err != nil {
 		return fmt.Errorf("initialise processor: %w", err)
@@ -193,12 +182,12 @@ func run(version string) error {
 		Msg("Initialised processor")
 
 	// validateConfig already warns when only one of the two values is set.
-	if c.Auth.Username == "" && c.Auth.Password == "" {
+	if c.Auth.empty() {
 		log.Warn().Msg("Webhooks running without authentication")
 	}
 
 	// Validate and build all triggers before starting any background workers.
-	watchers, err := newWatchers(c.Triggers.Inotify, proc.AddContext)
+	watchers, err := newWatchers(c.Triggers.Inotify, proc.Add)
 	if err != nil {
 		return err
 	}
@@ -209,6 +198,24 @@ func run(version string) error {
 		return fmt.Errorf("initialise trigger: %w", err)
 	}
 
+	return serveAndWait(version, runtimeApp{
+		config:     c,
+		proc:       proc,
+		watchers:   watchers,
+		router:     router,
+		hasTargets: len(targets) > 0,
+	})
+}
+
+type runtimeApp struct {
+	config     config
+	proc       *processor.Processor
+	watchers   []*inotify.Trigger
+	router     http.Handler
+	hasTargets bool
+}
+
+func serveAndWait(version string, app runtimeApp) error {
 	// Catch stop signals only after startup. Before this point, a stop
 	// signal ends autoscan at once, for example while it waits for config.
 	// A web server that fails also stops autoscan, and run returns its error.
@@ -217,24 +224,24 @@ func run(version string) error {
 	ctx, stop := signal.NotifyContext(serving, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	servers, err := startServers(c.Host, c.Port, router, serverFailed)
+	servers, err := startServers(app.config.Host, app.config.Port, app.router, serverFailed)
 	if err != nil {
 		return fmt.Errorf("start web server: %w", err)
 	}
-	logConfigured(c)
+	logConfigured(app.config)
 
 	// display initialised banner
 	log.Info().
 		Str("version", version).
 		Msg("Initialised")
 
-	if len(targets) == 0 {
+	if !app.hasTargets {
 		log.Warn().Msg("No targets initialised, processor stopped, triggers will continue...")
 	} else {
 		log.Info().Msg("Processor started")
 	}
 
-	backgroundDone := startBackground(ctx, proc, watchers, time.Duration(c.ScanStats))
+	backgroundDone := startBackground(ctx, app.proc, app.watchers, time.Duration(app.config.ScanStats))
 
 	<-ctx.Done()
 	// The cause of serving is nil after a stop signal.
@@ -260,11 +267,11 @@ func buildTargets(c config) ([]processor.Target, error) {
 
 // newWatchers creates an inotify trigger for each config in configs without
 // starting them, so startup failures do not leak watcher goroutines.
-func newWatchers(configs []inotify.Config, callback func(context.Context, ...autoscan.Scan) error) ([]*inotify.Trigger, error) {
+func newWatchers(configs []inotify.Config, callback autoscan.ProcessorFunc) ([]*inotify.Trigger, error) {
 	watchers := make([]*inotify.Trigger, 0, len(configs))
 	var errs []error
 	for i, t := range configs {
-		watcher, err := inotify.NewWithContext(t, callback)
+		watcher, err := inotify.New(t, callback)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("initialise inotify-%d: %w", i+1, err))
 			continue
@@ -368,12 +375,13 @@ func listenAddr(host string, port int) string {
 // so it returns the error of a host that cannot listen, and then serves on
 // no host. If a server fails later, it calls fail with the error.
 func startServers(hosts []string, port int, handler http.Handler, fail func(error)) ([]*http.Server, error) {
+	var lc net.ListenConfig
 	listeners := make([]net.Listener, 0, len(hosts))
 	for _, host := range hosts {
-		ln, err := net.Listen("tcp", listenAddr(host, port))
+		ln, err := lc.Listen(context.Background(), "tcp", listenAddr(host, port))
 		if err != nil {
 			for _, open := range listeners {
-				open.Close()
+				_ = open.Close()
 			}
 			return nil, err
 		}

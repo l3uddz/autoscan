@@ -18,7 +18,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/l3uddz/autoscan"
-	"github.com/l3uddz/autoscan/migrate"
 	"github.com/l3uddz/autoscan/processor"
 	"github.com/l3uddz/autoscan/targets/plex"
 	"github.com/l3uddz/autoscan/triggers/inotify"
@@ -77,12 +76,7 @@ func newRouterTestProcessor(t *testing.T, cfg processor.Config) (*processor.Proc
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
 
-	mg, err := migrate.New(db, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg.DB, cfg.Migrator = db, mg
+	cfg.DB = db
 	proc, err := processor.New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +166,7 @@ func TestStatusReportsPendingRetryAndSharedAnchor(t *testing.T) {
 		}
 		proc, _ := newRouterTestProcessor(t, processor.Config{Anchors: []string{anchor}, Targets: targets})
 		if err := proc.Add(
+			t.Context(),
 			autoscan.Scan{Folder: "/private/oldest", Time: time.Now().Add(-time.Minute)},
 			autoscan.Scan{Folder: "/private/newer", Time: time.Now().Add(-time.Second).In(time.FixedZone("EST", -5*60*60))},
 		); err != nil {

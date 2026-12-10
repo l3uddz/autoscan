@@ -1,6 +1,7 @@
 package manual
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -126,7 +127,7 @@ func TestHandler(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.Name, func(t *testing.T) {
-			callback := func(scans ...autoscan.Scan) error {
+			callback := func(_ context.Context, scans ...autoscan.Scan) error {
 				// The webhook package tests the scan time.
 				for i := range scans {
 					scans[i].Time = time.Time{}
@@ -149,7 +150,7 @@ func TestHandler(t *testing.T) {
 			server := httptest.NewServer(handler)
 			defer server.Close()
 
-			req, err := http.NewRequest("POST", server.URL, nil)
+			req, err := http.NewRequest(http.MethodPost, server.URL, nil)
 			if err != nil {
 				t.Fatalf("Failed creating request: %v", err)
 			}
@@ -170,7 +171,7 @@ func TestHandler(t *testing.T) {
 }
 
 func TestManualPageIsSelfContained(t *testing.T) {
-	handler, err := New(Config{}, func(...autoscan.Scan) error { return nil })
+	handler, err := New(Config{}, func(context.Context, ...autoscan.Scan) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

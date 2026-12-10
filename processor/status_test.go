@@ -25,7 +25,7 @@ func TestStatusReadyAfterReconnectWithYoungScans(t *testing.T) {
 			return &fakeTarget{}, nil
 		}}
 		proc := testProcessorWithConfig(t, Config{MinimumAge: time.Hour, Targets: []Target{target}})
-		if err := proc.Add(autoscan.Scan{Folder: "young", Time: time.Now()}); err != nil {
+		if err := proc.Add(t.Context(), autoscan.Scan{Folder: "young", Time: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		defer startProcessor(t, proc)()
@@ -95,7 +95,7 @@ func TestStatusReadsWhileAnotherProcessWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := proc.store.queueStatus(t.Context()); err != nil {
+	if _, _, _, err := proc.store.queueStatus(t.Context()); err != nil {
 		t.Errorf("queueStatus returned %v while another process holds the write lock", err)
 	}
 }

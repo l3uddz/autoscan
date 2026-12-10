@@ -83,7 +83,7 @@ func TestUpsertInsertFailure(t *testing.T) {
 			store := &datastore{db: db}
 			scans := []autoscan.Scan{{Folder: "/mnt/tv", Time: time.Now()}}
 
-			err := store.Upsert(scans)
+			err := store.UpsertContext(t.Context(), scans)
 			if !errors.Is(err, errFakeInsert) {
 				t.Errorf("Got error %v, want the insert error", err)
 			}

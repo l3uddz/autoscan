@@ -194,6 +194,7 @@ func mustNew(t *testing.T, c Config) *Client {
 
 // newTestClient returns a Client for url with a short timeout.
 func newTestClient(t *testing.T, url string) *Client {
+	t.Helper()
 	c := mustNew(t, Config{BaseURL: url, Log: zerolog.Nop()})
 	c.client.Timeout = 50 * time.Millisecond
 	return c
@@ -224,7 +225,9 @@ func TestBodyTimeoutIsUnavailable(t *testing.T) {
 	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.(http.Flusher).Flush()
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
 		<-done
 	}))
 	t.Cleanup(srv.Close)
@@ -238,7 +241,7 @@ func TestBodyTimeoutIsUnavailable(t *testing.T) {
 
 func TestSendBuildsRequest(t *testing.T) {
 	var got *http.Request
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		got = r
 	}))
 	defer srv.Close()
@@ -296,7 +299,7 @@ func TestFailedRequestLogRemovesSecrets(t *testing.T) {
 
 func TestRequestPathKeepsBaseURLPath(t *testing.T) {
 	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		got = r.URL.EscapedPath()
 	}))
 	defer srv.Close()
@@ -451,7 +454,7 @@ func TestCheckRedirectRefusesLaterDowngrade(t *testing.T) {
 
 func TestRedirectToOtherPortIsUnavailable(t *testing.T) {
 	var leaked string
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		leaked = r.Header.Get("X-Token")
 	}))
 	defer other.Close()

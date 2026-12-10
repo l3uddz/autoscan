@@ -32,8 +32,11 @@ var (
 	migrations embed.FS
 )
 
-func newDatastore(db *sql.DB, mg *migrate.Migrator) (*datastore, error) {
-	// migrations
+func newDatastore(db *sql.DB) (*datastore, error) {
+	mg, err := migrate.New(db, "migrations")
+	if err != nil {
+		return nil, fmt.Errorf("initialise migrator: %w", err)
+	}
 	if err := mg.Migrate(migrations, "processor"); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -53,41 +56,44 @@ const storedUTCSuffix = " +0000 UTC"
 // storeScanTimesInUTC rewrites the scan times that earlier releases stored
 // with the UTC offset of the local zone.
 func (store *datastore) storeScanTimesInUTC() error {
-	tx, err := store.db.Begin()
+	ctx := context.Background()
+	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.Query(`SELECT folder, time FROM scan WHERE time NOT LIKE ?`, "%"+storedUTCSuffix)
+	scans, err := nonUTCScans(ctx, tx)
 	if err != nil {
-		return err
-	}
-	var scans []autoscan.Scan
-	for rows.Next() {
-		var scan autoscan.Scan
-		if err := rows.Scan(&scan.Folder, &scan.Time); err != nil {
-			rows.Close()
-			return err
-		}
-		scans = append(scans, scan)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	// Close the rows before the updates, because the connection pool can
-	// have only one connection.
-	if err := rows.Close(); err != nil {
 		return err
 	}
 
 	for _, scan := range scans {
-		if _, err := tx.Exec(`UPDATE scan SET time = ? WHERE folder = ?`, scan.Time.UTC(), scan.Folder); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE scan SET time = ? WHERE folder = ?`, scan.Time.UTC(), scan.Folder); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+// nonUTCScans reads all non-UTC scan rows and closes the result set before
+// returning, because the SQLite connection pool has only one connection.
+func nonUTCScans(ctx context.Context, tx *sql.Tx) ([]autoscan.Scan, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT folder, time FROM scan WHERE time NOT LIKE ?`, "%"+storedUTCSuffix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var scans []autoscan.Scan
+	for rows.Next() {
+		var scan autoscan.Scan
+		if err := rows.Scan(&scan.Folder, &scan.Time); err != nil {
+			return nil, err
+		}
+		scans = append(scans, scan)
+	}
+	return scans, rows.Err()
 }
 
 const sqlUpsert = `
@@ -108,10 +114,6 @@ func (store *datastore) upsert(ctx context.Context, tx *sql.Tx, scan autoscan.Sc
 		SELECT id, ? FROM scan_target
 	`, scan.Folder)
 	return err
-}
-
-func (store *datastore) Upsert(scans []autoscan.Scan) error {
-	return store.UpsertContext(context.Background(), scans)
 }
 
 func (store *datastore) UpsertContext(ctx context.Context, scans []autoscan.Scan) error {

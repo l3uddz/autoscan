@@ -1,6 +1,7 @@
 package radarr
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -177,7 +178,7 @@ func TestHandler(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.Name, func(t *testing.T) {
 			var got []autoscan.Scan
-			callback := func(scans ...autoscan.Scan) error {
+			callback := func(_ context.Context, scans ...autoscan.Scan) error {
 				// The webhook package tests the scan time.
 				for i := range scans {
 					scans[i].Time = time.Time{}

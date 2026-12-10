@@ -15,9 +15,30 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/l3uddz/autoscan"
+	ast "github.com/l3uddz/autoscan/targets/autoscan"
+	"github.com/l3uddz/autoscan/targets/emby"
+	"github.com/l3uddz/autoscan/targets/jellyfin"
 	"github.com/l3uddz/autoscan/targets/plex"
+	"github.com/l3uddz/autoscan/triggers/inotify"
 	"github.com/l3uddz/autoscan/triggers/webhook"
 )
+
+type authConfig struct {
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+}
+
+func (a authConfig) enabled() bool {
+	return a.Username != "" && a.Password != ""
+}
+
+func (a authConfig) empty() bool {
+	return a.Username == "" && a.Password == ""
+}
+
+func (a authConfig) incomplete() bool {
+	return (a.Username == "") != (a.Password == "")
+}
 
 var userConfigDirFunc = os.UserConfigDir
 
@@ -30,7 +51,7 @@ func applyDefaultPaths(config, database, logFile *string) {
 		return
 	}
 
-	dir := defaultConfigDirectory("autoscan", "config.yml")
+	dir := defaultConfigDirectory()
 	if *config == "" {
 		*config = filepath.Join(dir, "config.yml")
 	}
@@ -42,10 +63,10 @@ func applyDefaultPaths(config, database, logFile *string) {
 	}
 }
 
-func defaultConfigDirectory(app string, filename string) string {
+func defaultConfigDirectory() string {
 	// binary path
 	bcd := getBinaryPath()
-	if _, err := os.Stat(filepath.Join(bcd, filename)); err == nil {
+	if _, err := os.Stat(filepath.Join(bcd, "config.yml")); err == nil {
 		// there is a config file in the binary path
 		// so use this directory as the default
 		return bcd
@@ -54,7 +75,7 @@ func defaultConfigDirectory(app string, filename string) string {
 	// config dir
 	ucd, err := userConfigDirFunc()
 	if err == nil && ucd != "" {
-		acd := filepath.Join(ucd, app)
+		acd := filepath.Join(ucd, "autoscan")
 		// The directory holds the tokens in config.yml, so only the owner
 		// can read it. MkdirAll keeps the mode of an existing directory.
 		mkErr := os.MkdirAll(acd, 0o700)
@@ -217,6 +238,18 @@ func validateConfig(c config) (warnings []string, err error) {
 	}
 	errs = append(errs, checkTriggerNames(c)...)
 
+	warnings = append(warnings, durationWarnings(c)...)
+	if c.Auth.incomplete() {
+		warnings = append(warnings, "authentication needs a username and a password, so the webhooks run without authentication")
+	}
+	warnings = append(warnings, verbosityWarnings(c)...)
+	warnings = append(warnings, triggerTargetWarnings(c)...)
+
+	return warnings, errors.Join(errs...)
+}
+
+func durationWarnings(c config) []string {
+	var warnings []string
 	for _, d := range []struct {
 		name  string
 		value time.Duration
@@ -230,10 +263,11 @@ func validateConfig(c config) (warnings []string, err error) {
 			warnings = append(warnings, fmt.Sprintf("%s is negative, so %s", d.name, d.then))
 		}
 	}
-	if (c.Auth.Username == "") != (c.Auth.Password == "") {
-		warnings = append(warnings, "authentication needs a username and a password, so the webhooks run without authentication")
-	}
-	warnings = append(warnings, verbosityWarnings(c)...)
+	return warnings
+}
+
+func triggerTargetWarnings(c config) []string {
+	var warnings []string
 	for i, t := range c.Triggers.Inotify {
 		if len(t.Paths) == 0 {
 			warnings = append(warnings, fmt.Sprintf("inotify-%d has no paths, so it watches nothing", i+1))
@@ -244,8 +278,21 @@ func validateConfig(c config) (warnings []string, err error) {
 			warnings = append(warnings, fmt.Sprintf("autoscan-%d needs a username and a password, so it sends requests without authentication", i+1))
 		}
 	}
+	return warnings
+}
 
-	return warnings, errors.Join(errs...)
+type webhookTriggerGroup struct {
+	kind    string
+	configs []webhook.Config
+}
+
+func (c config) webhookTriggers() []webhookTriggerGroup {
+	return []webhookTriggerGroup{
+		{"lidarr", c.Triggers.Lidarr},
+		{"radarr", c.Triggers.Radarr},
+		{"readarr", c.Triggers.Readarr},
+		{"sonarr", c.Triggers.Sonarr},
+	}
 }
 
 // checkTriggerNames returns an error for each webhook trigger name that
@@ -255,8 +302,8 @@ func validateConfig(c config) (warnings []string, err error) {
 func checkTriggerNames(c config) []error {
 	var errs []error
 	seen := make(map[string]bool)
-	for _, triggers := range [][]webhook.Config{c.Triggers.Lidarr, c.Triggers.Radarr, c.Triggers.Readarr, c.Triggers.Sonarr} {
-		for _, t := range triggers {
+	for _, group := range c.webhookTriggers() {
+		for _, t := range group.configs {
 			switch {
 			case seen[t.Name]:
 				errs = append(errs, fmt.Errorf("trigger name %q is used more than once", t.Name))
@@ -273,34 +320,30 @@ func checkTriggerNames(c config) []error {
 	return errs
 }
 
+type verbosityOption struct {
+	owner     string
+	verbosity string
+}
+
+func collectVerbosity[T any](dst []verbosityOption, kind string, configs []T, get func(T) string) []verbosityOption {
+	for i, cfg := range configs {
+		dst = append(dst, verbosityOption{fmt.Sprintf("%s-%d", kind, i+1), get(cfg)})
+	}
+	return dst
+}
+
 // verbosityWarnings returns a warning for each verbosity that is not a log
 // level. The trigger or target then uses the global log level.
 func verbosityWarnings(c config) []string {
-	type option struct{ owner, verbosity string }
-	options := []option{{"manual trigger", c.Triggers.Manual.Verbosity}}
-	for i, t := range c.Triggers.Inotify {
-		options = append(options, option{fmt.Sprintf("inotify-%d", i+1), t.Verbosity})
+	options := []verbosityOption{{"manual trigger", c.Triggers.Manual.Verbosity}}
+	options = collectVerbosity(options, "inotify", c.Triggers.Inotify, func(t inotify.Config) string { return t.Verbosity })
+	for _, group := range c.webhookTriggers() {
+		options = collectVerbosity(options, group.kind, group.configs, func(t webhook.Config) string { return t.Verbosity })
 	}
-	for _, triggers := range []struct {
-		kind    string
-		configs []webhook.Config
-	}{{"lidarr", c.Triggers.Lidarr}, {"radarr", c.Triggers.Radarr}, {"readarr", c.Triggers.Readarr}, {"sonarr", c.Triggers.Sonarr}} {
-		for i, t := range triggers.configs {
-			options = append(options, option{fmt.Sprintf("%s-%d", triggers.kind, i+1), t.Verbosity})
-		}
-	}
-	for i, t := range c.Targets.Autoscan {
-		options = append(options, option{fmt.Sprintf("autoscan-%d", i+1), t.Verbosity})
-	}
-	// The Plex, Emby, and Jellyfin configurations share one type.
-	for _, targets := range []struct {
-		kind    string
-		configs []plex.Config
-	}{{"plex", c.Targets.Plex}, {"emby", c.Targets.Emby}, {"jellyfin", c.Targets.Jellyfin}} {
-		for i, t := range targets.configs {
-			options = append(options, option{fmt.Sprintf("%s-%d", targets.kind, i+1), t.Verbosity})
-		}
-	}
+	options = collectVerbosity(options, "autoscan", c.Targets.Autoscan, func(t ast.Config) string { return t.Verbosity })
+	options = collectVerbosity(options, "plex", c.Targets.Plex, func(t plex.Config) string { return t.Verbosity })
+	options = collectVerbosity(options, "emby", c.Targets.Emby, func(t emby.Config) string { return t.Verbosity })
+	options = collectVerbosity(options, "jellyfin", c.Targets.Jellyfin, func(t jellyfin.Config) string { return t.Verbosity })
 
 	var warnings []string
 	for _, o := range options {

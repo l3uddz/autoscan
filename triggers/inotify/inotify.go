@@ -50,11 +50,6 @@ const (
 	watchRetryMax = 5 * time.Minute
 )
 
-type watchEntry struct {
-	id    fileID
-	hasID bool
-}
-
 // A Trigger watches the paths of one inotify configuration and sends the
 // scans to the processor.
 type Trigger struct {
@@ -62,13 +57,9 @@ type Trigger struct {
 	watcher  *fsnotify.Watcher
 	queue    *queue
 	log      zerolog.Logger
-	callback func(context.Context, ...autoscan.Scan) error
+	callback autoscan.ProcessorFunc
 	priority int
-
-	watchedMu       sync.Mutex
-	watched         map[string]watchEntry
-	watchedByID     map[fileID]string
-	watchedSubtrees map[string]int
+	watches  watchIndex
 
 	walkDir func(string, fs.WalkDirFunc) error
 }
@@ -92,16 +83,9 @@ type Status struct {
 }
 
 // New returns a trigger that watches the paths of c and sends the scans to
-// callback. The caller starts it with Run.
+// callback with a context so datastore writes respect cancellation and the
+// shutdown flush budget. The caller starts it with Run.
 func New(c Config, callback autoscan.ProcessorFunc) (*Trigger, error) {
-	return NewWithContext(c, func(_ context.Context, scans ...autoscan.Scan) error {
-		return callback(scans...)
-	})
-}
-
-// NewWithContext returns a trigger like New whose callback receives a context
-// so datastore writes respect cancellation and the shutdown flush budget.
-func NewWithContext(c Config, callback func(context.Context, ...autoscan.Scan) error) (*Trigger, error) {
 	l := autoscan.GetLogger(c.Verbosity).With().
 		Str("trigger", "inotify").
 		Logger()
@@ -279,41 +263,39 @@ func (t *Trigger) watchTree(ctx context.Context, root string) (bool, error) {
 	}
 	hasFile := false
 	err := walk(root, func(path string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err == nil && !d.IsDir() {
-			if path == root {
-				return fmt.Errorf("%v: not a directory", path)
-			}
+		isFile, walkErr := t.visitDirEntry(ctx, root, path, d, err)
+		if isFile {
 			hasFile = true
-			return nil
 		}
-
-		if err == nil {
-			err = t.watchDir(path)
-		}
-		if err == nil {
-			return nil
-		}
-		return t.walkError(root, path, d, err)
+		return walkErr
 	})
 
 	return hasFile, err
 }
 
-// watchDir adds a watch for the directory at path. It holds watchedMu across
-// watcher.Add and updating the index so concurrent rename cleanup never misses
-// a newly registered watch. If path was moved from another watched tree before
-// cleanup removed the old watch, watchDir evicts the stale source watch first
-// so fsnotify binds the watch descriptor to path instead of keeping the old
-// path for the same inode.
+func (t *Trigger) visitDirEntry(ctx context.Context, root, path string, d fs.DirEntry, err error) (bool, error) {
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	if err == nil && !d.IsDir() {
+		if path == root {
+			return false, fmt.Errorf("%v: not a directory", path)
+		}
+		return true, nil
+	}
+	if err == nil {
+		err = t.watchDir(path)
+	}
+	if err == nil {
+		return false, nil
+	}
+	return false, t.walkError(root, path, d, err)
+}
+
+// watchDir adds a watch for the directory at path.
 func (t *Trigger) watchDir(path string) error {
 	clean := filepath.Clean(path)
-	t.watchedMu.Lock()
-	err := t.watchDirLocked(clean)
-	t.watchedMu.Unlock()
-	if err != nil {
+	if err := t.watches.watch(t.watcher, clean); err != nil {
 		return fmt.Errorf("watch directory: %w", err)
 	}
 
@@ -323,99 +305,10 @@ func (t *Trigger) watchDir(path string) error {
 	return nil
 }
 
-func (t *Trigger) watchDirLocked(clean string) error {
-	id, hasID := statFileID(clean)
-	if hasID {
-		t.evictStaleWatchLocked(clean, id)
-	}
-	if err := t.watcher.Add(clean); err != nil {
-		return err
-	}
-	t.addWatchedLocked(clean, id, hasID)
-	return nil
-}
-
-func (t *Trigger) evictStaleWatchLocked(clean string, id fileID) {
-	if existing, ok := t.watched[clean]; ok && existing.hasID && existing.id != id {
-		t.deleteWatchedLocked(clean)
-		_ = t.watcher.Remove(clean)
-	}
-
-	oldPath, ok := t.watchedByID[id]
-	if !ok || oldPath == clean {
-		return
-	}
-	if curID, curOK := statFileID(oldPath); curOK && curID == id {
-		return
-	}
-	t.deleteWatchedLocked(oldPath)
-	_ = t.watcher.Remove(oldPath)
-}
-
-func (t *Trigger) addWatchedLocked(clean string, id fileID, hasID bool) {
-	if t.watched == nil {
-		t.watched = make(map[string]watchEntry)
-		t.watchedByID = make(map[fileID]string)
-		t.watchedSubtrees = make(map[string]int)
-	}
-	prev, exists := t.watched[clean]
-	if exists && prev.hasID && t.watchedByID[prev.id] == clean {
-		delete(t.watchedByID, prev.id)
-	}
-	t.watched[clean] = watchEntry{id: id, hasID: hasID}
-	if hasID {
-		if _, owned := t.watchedByID[id]; !owned {
-			t.watchedByID[id] = clean
-		}
-	}
-	if !exists {
-		t.adjustSubtreeCounts(clean, 1)
-	}
-}
-
-func (t *Trigger) deleteWatchedLocked(clean string) {
-	entry, exists := t.watched[clean]
-	if !exists {
-		return
-	}
-	delete(t.watched, clean)
-	if entry.hasID && t.watchedByID[entry.id] == clean {
-		delete(t.watchedByID, entry.id)
-	}
-	t.adjustSubtreeCounts(clean, -1)
-}
-
-func (t *Trigger) adjustSubtreeCounts(dir string, delta int) {
-	for cur := dir; ; {
-		if next := t.watchedSubtrees[cur] + delta; next <= 0 {
-			delete(t.watchedSubtrees, cur)
-		} else {
-			t.watchedSubtrees[cur] = next
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return
-		}
-		cur = parent
-	}
-}
-
 // removeWatchedBelow removes all watched directories at or below lost from the
-// index and the watcher. An ordinary file path with no watches at or below it
-// returns in O(1) without scanning the watch index or locking fsnotify.
+// index and the watcher.
 func (t *Trigger) removeWatchedBelow(lost string) {
-	t.watchedMu.Lock()
-	defer t.watchedMu.Unlock()
-
-	if t.watchedSubtrees[lost] == 0 {
-		return
-	}
-	for name := range t.watched {
-		if isWithin(name, lost) {
-			t.deleteWatchedLocked(name)
-			_ = t.watcher.Remove(name)
-		}
-	}
+	t.watches.removeBelow(t.watcher, lost)
 }
 
 // walkError returns what the walk of watchTree does after err at path. It
@@ -614,188 +507,4 @@ func (t *Trigger) handleCreate(ctx context.Context, name string) (isDir bool, is
 	}
 
 	return true, false, true
-}
-
-const (
-	// queueDelay is how long a path waits after its last event.
-	// Further events for the same path in that time restart the wait.
-	queueDelay = 10 * time.Second
-
-	// queueInterval is how often the queue looks for paths that are ready.
-	queueInterval = time.Second
-
-	queueRetryMin = time.Second
-	queueRetryMax = time.Minute
-
-	// flushRetryTimeout and flushRetryDelay bound how long shutdown retries a
-	// failed final flush (for example, a transient SQLite lock while active
-	// deliveries finish) before giving up so shutdown stays within its budget.
-	flushRetryTimeout = 2 * time.Second
-	flushRetryDelay   = 100 * time.Millisecond
-)
-
-type pendingScan struct {
-	readyAt    time.Time
-	retryDelay time.Duration
-}
-
-// A queue holds filesystem paths until the processor accepts them.
-// Only the worker goroutine reads or writes scans.
-type queue struct {
-	callback func(context.Context, ...autoscan.Scan) error
-	log      zerolog.Logger
-	priority int
-	inputs   chan string
-	done     chan struct{}
-	scans    map[string]pendingScan
-}
-
-func newQueue(ctx context.Context, cb func(context.Context, ...autoscan.Scan) error, log zerolog.Logger, priority int) *queue {
-	q := &queue{
-		callback: cb,
-		log:      log,
-		priority: priority,
-		inputs:   make(chan string),
-		done:     make(chan struct{}),
-		scans:    make(map[string]pendingScan),
-	}
-
-	go q.worker(ctx)
-
-	return q
-}
-
-func (q *queue) stop() {
-	close(q.inputs)
-	<-q.done
-}
-
-// worker debounces incoming paths and flushes pending scans as soon as ctx
-// ends or inputs closes, so a stalled filesystem walk in the event worker
-// cannot delay saving scans from healthy roots during shutdown.
-func (q *queue) worker(ctx context.Context) {
-	defer close(q.done)
-	ticker := time.NewTicker(queueInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			q.flush()
-			return
-
-		case path, ok := <-q.inputs:
-			if !ok {
-				q.flush()
-				return
-			}
-			q.enqueue(path)
-
-		case <-ticker.C:
-			q.process(ctx)
-		}
-	}
-}
-
-func (q *queue) enqueue(path string) {
-	scan := q.scans[path]
-	// A new event restarts the normal wait without shortening a retry.
-	if readyAt := time.Now().Add(queueDelay); readyAt.After(scan.readyAt) {
-		scan.readyAt = readyAt
-		q.scans[path] = scan
-	}
-}
-
-func (q *queue) flush() {
-	if len(q.scans) == 0 {
-		return
-	}
-
-	now := time.Now()
-	scans := make([]autoscan.Scan, 0, len(q.scans))
-	for path := range q.scans {
-		scans = append(scans, autoscan.Scan{
-			Folder:   filepath.Clean(path),
-			Priority: q.priority,
-			Time:     now,
-		})
-	}
-
-	deadline := time.Now().Add(flushRetryTimeout)
-	flushCtx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
-
-	var err error
-	for flushCtx.Err() == nil && time.Now().Before(deadline) {
-		err = q.callback(flushCtx, scans...)
-		if err == nil {
-			clear(q.scans)
-			for _, scan := range scans {
-				q.log.Info().
-					Str("path", scan.Folder).
-					Msg("Scan flushed to processor")
-			}
-			return
-		}
-		if !waitForRetry(flushCtx, flushRetryDelay) {
-			break
-		}
-	}
-	q.log.Error().
-		Err(err).
-		Int("count", len(scans)).
-		Msg("Failed flushing pending scans to processor during shutdown")
-}
-
-func waitForRetry(ctx context.Context, delay time.Duration) bool {
-	if ctx.Err() != nil {
-		return false
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return ctx.Err() == nil
-	}
-}
-
-func (q *queue) process(ctx context.Context) {
-	for path, scan := range q.scans {
-		if ctx.Err() != nil {
-			return
-		}
-		now := time.Now()
-		if now.Before(scan.readyAt) {
-			continue
-		}
-
-		err := q.callback(ctx, autoscan.Scan{
-			Folder:   filepath.Clean(path),
-			Priority: q.priority,
-			Time:     now,
-		})
-
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			scan.retryDelay = min(queueRetryMax, max(queueRetryMin, 2*scan.retryDelay))
-			scan.readyAt = time.Now().Add(scan.retryDelay)
-			q.scans[path] = scan
-			q.log.Error().
-				Err(err).
-				Str("path", path).
-				Dur("retry_delay", scan.retryDelay).
-				Msg("Failed moving scan to processor, will retry")
-			continue
-		}
-
-		delete(q.scans, path)
-		q.log.Info().
-			Str("path", path).
-			Msg("Scan moved to processor")
-	}
 }

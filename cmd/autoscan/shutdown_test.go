@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/l3uddz/autoscan"
-	"github.com/l3uddz/autoscan/migrate"
 	"github.com/l3uddz/autoscan/processor"
 	"github.com/l3uddz/autoscan/triggers/inotify"
 )
@@ -21,7 +20,7 @@ import (
 func TestShutdownFinishesOpenRequests(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		close(started)
 		<-release
 	})}
@@ -87,7 +86,7 @@ func TestShutdownStopsWaitingForProcessorAtDeadline(t *testing.T) {
 func TestShutdownStopsEveryServerWhileOneWaits(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{})
-	slow := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	slow := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		close(started)
 		<-release
 	})}
@@ -201,11 +200,7 @@ func TestAddContextStopsAtDeadlineWhenDatabaseLocked(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	mg, err := migrate.New(db, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	proc, err := processor.New(processor.Config{DB: db, Migrator: mg})
+	proc, err := processor.New(processor.Config{DB: db})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +224,7 @@ func TestAddContextStopsAtDeadlineWhenDatabaseLocked(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	err = proc.AddContext(ctx, autoscan.Scan{Folder: "/mnt/tv/Show", Time: time.Now()})
+	err = proc.Add(ctx, autoscan.Scan{Folder: "/mnt/tv/Show", Time: time.Now()})
 	elapsed := time.Since(start)
 
 	if err == nil {

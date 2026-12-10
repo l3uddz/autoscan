@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -94,7 +95,7 @@ func TestHandler(t *testing.T) {
 			parse := func(*http.Request) (Event, error) { return tc.Event, tc.ParseErr }
 			var got []string
 			var times []time.Time
-			callback := func(scans ...autoscan.Scan) error {
+			callback := func(_ context.Context, scans ...autoscan.Scan) error {
 				for _, scan := range scans {
 					if scan.Priority != 3 {
 						t.Errorf("Got scan %+v, want priority 3", scan)
@@ -130,6 +131,41 @@ func TestHandler(t *testing.T) {
 				t.Errorf("Scanned folders = %v, want %v", got, tc.WantFolders)
 			}
 		})
+	}
+}
+
+func TestHandlerDetachesRequestCancellation(t *testing.T) {
+	parse := func(*http.Request) (Event, error) {
+		return Event{Type: "Download", Folders: []string{"/mnt/tv/Show"}}, nil
+	}
+
+	called := false
+	var callbackErr error
+	callback := func(ctx context.Context, _ ...autoscan.Scan) error {
+		called = true
+		callbackErr = ctx.Err()
+		return nil
+	}
+
+	handler, err := New(Config{}, parse, callback)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if !called {
+		t.Fatal("callback was not invoked for a canceled request")
+	}
+	if callbackErr != nil {
+		t.Errorf("callback context error = %v, want nil (detached from request cancellation)", callbackErr)
+	}
+	if rec.Code != http.StatusOK {
+		t.Errorf("Status = %d, want %d", rec.Code, http.StatusOK)
 	}
 }
 
@@ -263,7 +299,7 @@ func TestHandlerRejectsOversizedBody(t *testing.T) {
 		var v string
 		return Event{Type: "Download", Folders: []string{"/data/tv"}}, DecodeJSON(r, &v)
 	}
-	callback := func(...autoscan.Scan) error {
+	callback := func(context.Context, ...autoscan.Scan) error {
 		t.Error("Handler sent scans to the processor for an oversized body")
 		return nil
 	}
@@ -348,17 +384,24 @@ func TestParentFolder(t *testing.T) {
 		"/music/Artist/./Album/01.flac":         "/music/Artist/Album",
 		"/TV//Show/episode.mkv":                 "/TV/Show",
 		`C:\TV\Show\Season 1\episode.mkv`:       `C:\TV\Show\Season 1`,
+		`C:\TV\Show\..\Other\episode.mkv`:       `C:\TV\Other`,
+		`C:\TV\..\episode.mkv`:                  `C:\`,
 		"C:/TV/Show/episode.mkv":                "C:/TV/Show",
+		"C:/TV/../episode.mkv":                  "C:/",
 		`C:\episode.mkv`:                        `C:\`,
 		"C:/episode.mkv":                        "C:/",
 		`\\?\C:\episode.mkv`:                    `\\?\C:\`,
 		`\\?\C:/episode.mkv`:                    `\\?\C:/`,
 		`\\.\C:\episode.mkv`:                    `\\.\C:\`,
 		`\\?\C:\TV\episode.mkv`:                 `\\?\C:\TV`,
+		`\\?\C:\TV\..\episode.mkv`:              `\\?\C:\`,
 		`\\?\Volume{abc}\episode.mkv`:           `\\?\Volume{abc}\`,
 		`\\?\UNC\server\media\Show\episode.mkv`: `\\?\UNC\server\media\Show`,
+		`\\?\UNC\server\media\..\episode.mkv`:   `\\?\UNC\server\media`,
 		`\\?\episode.mkv`:                       "",
 		`\\server\media\Show\episode.mkv`:       `\\server\media\Show`,
+		`\\server\media\..\episode.mkv`:         `\\server\media`,
+		`\\server\media\Show\..\episode.mkv`:    `\\server\media`,
 		`\\episode.mkv`:                         "",
 		`\\`:                                    "",
 		"episode.mkv":                           "",

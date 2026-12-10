@@ -13,22 +13,31 @@ type retryState struct {
 	next  time.Time
 }
 
-func (store *datastore) configureTargets(targets []Target) error {
+func marshalTargetIDs(targets []Target) (string, error) {
 	ids := make([]string, len(targets))
 	seen := make(map[string]bool, len(targets))
 	for i, target := range targets {
 		if target.ID == "" || seen[target.ID] {
-			return fmt.Errorf("target %d needs a unique, nonempty ID", i+1)
+			return "", fmt.Errorf("target %d needs a unique, nonempty ID", i+1)
 		}
 		seen[target.ID] = true
 		ids[i] = target.ID
 	}
 	configured, err := json.Marshal(ids)
 	if err != nil {
+		return "", err
+	}
+	return string(configured), nil
+}
+
+func (store *datastore) configureTargets(targets []Target) error {
+	configured, err := marshalTargetIDs(targets)
+	if err != nil {
 		return err
 	}
 
-	tx, err := store.db.Begin()
+	ctx := context.Background()
+	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -36,32 +45,32 @@ func (store *datastore) configureTargets(targets []Target) error {
 
 	// Only new targets get a delivery for every queued scan. Existing targets
 	// keep their pending rows, so a restart cannot replay completed deliveries.
-	if _, err := tx.Exec(`
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO scan_delivery (target, folder)
 		SELECT value, folder FROM json_each(?) CROSS JOIN scan
 		WHERE value NOT IN (SELECT id FROM scan_target)
-	`, string(configured)); err != nil {
+	`, configured); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`
+	if _, err := tx.ExecContext(ctx, `
 		INSERT OR IGNORE INTO scan_target (id) SELECT value FROM json_each(?)
-	`, string(configured)); err != nil {
+	`, configured); err != nil {
 		return err
 	}
 	// Remove the targets that are no longer configured, their deliveries,
 	// and the scans that no target needs. Without targets, the scans stay
 	// queued for the next start.
-	if _, err := tx.Exec(`
+	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM scan_target WHERE id NOT IN (SELECT value FROM json_each(?))
-	`, string(configured)); err != nil {
+	`, configured); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`
+	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM scan_delivery WHERE target NOT IN (SELECT id FROM scan_target)
 	`); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`
+	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM scan
 		WHERE EXISTS (SELECT 1 FROM scan_target)
 		AND NOT EXISTS (SELECT 1 FROM scan_delivery WHERE folder = scan.folder)
@@ -118,42 +127,43 @@ type deliveryResult struct {
 
 // completeDelivery removes the delivery of scan to target after the target
 // received it, and clears the retry state of the target.
-func (store *datastore) completeDelivery(target string, scan queuedScan) (deliveryResult, error) {
-	return store.removeDelivery(target, scan, sqlClearRetry)
+func (store *datastore) completeDelivery(ctx context.Context, target string, scan queuedScan) (deliveryResult, error) {
+	return store.removeDelivery(ctx, target, scan, sqlClearRetry)
 }
 
 // dropDelivery removes the delivery of scan to target when the target did
 // not receive it: the target kept rejecting it, or the folder is in no
 // library of the target. It ends the retry delay and keeps the last error.
-func (store *datastore) dropDelivery(target string, scan queuedScan) (deliveryResult, error) {
-	return store.removeDelivery(target, scan, sqlResetRetry)
+func (store *datastore) dropDelivery(ctx context.Context, target string, scan queuedScan) (deliveryResult, error) {
+	return store.removeDelivery(ctx, target, scan, sqlResetRetry)
 }
 
 // removeDelivery removes the delivery of scan to target, removes the scan if
-// no target needs it, and runs retrySQL for target. It intentionally omits
-// the shutdown context so a delivery the target already accepted still commits.
-func (store *datastore) removeDelivery(target string, scan queuedScan, retrySQL string) (deliveryResult, error) {
-	tx, err := store.db.Begin()
+// no target needs it, and runs retrySQL for target. It detaches shutdown
+// cancellation so a delivery the target already accepted still commits.
+func (store *datastore) removeDelivery(ctx context.Context, target string, scan queuedScan, retrySQL string) (deliveryResult, error) {
+	commitCtx := context.WithoutCancel(ctx)
+	tx, err := store.db.BeginTx(commitCtx, nil)
 	if err != nil {
 		return deliveryResult{}, err
 	}
 	defer tx.Rollback()
 
-	delivery, err := tx.Exec(`
+	delivery, err := tx.ExecContext(commitCtx, `
 		DELETE FROM scan_delivery WHERE target = ? AND folder = ?
 		AND EXISTS (SELECT 1 FROM scan WHERE folder = scan_delivery.folder AND revision = ?)
 	`, target, scan.Folder, scan.revision)
 	if err != nil {
 		return deliveryResult{}, err
 	}
-	deleted, err := tx.Exec(`
+	deleted, err := tx.ExecContext(commitCtx, `
 		DELETE FROM scan WHERE folder = ? AND revision = ?
 		AND NOT EXISTS (SELECT 1 FROM scan_delivery WHERE folder = scan.folder)
 	`, scan.Folder, scan.revision)
 	if err != nil {
 		return deliveryResult{}, err
 	}
-	if _, err := tx.Exec(retrySQL, target); err != nil {
+	if _, err := tx.ExecContext(commitCtx, retrySQL, target); err != nil {
 		return deliveryResult{}, err
 	}
 	removed, err := delivery.RowsAffected()

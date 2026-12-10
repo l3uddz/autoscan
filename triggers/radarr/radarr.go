@@ -17,6 +17,10 @@ func New(c Config, callback autoscan.ProcessorFunc) (http.Handler, error) {
 	return webhook.New(c, parse, callback)
 }
 
+type renamedMovieFile struct {
+	PreviousPath string
+}
+
 type radarrEvent struct {
 	Type string `json:"eventType"`
 
@@ -28,9 +32,7 @@ type radarrEvent struct {
 		FolderPath string
 	} `json:"movie"`
 
-	RenamedFiles []struct {
-		PreviousPath string
-	} `json:"renamedMovieFiles"`
+	RenamedFiles []renamedMovieFile `json:"renamedMovieFiles"`
 }
 
 func parse(r *http.Request) (webhook.Event, error) {
@@ -56,22 +58,31 @@ func parse(r *http.Request) (webhook.Event, error) {
 
 		event.Folders = []string{e.Movie.FolderPath}
 
-	// Scan the movie folder and the old folder of each renamed file.
-	// Older Radarr releases send no renamed files. The handler removes
-	// duplicate folders.
 	case strings.EqualFold(e.Type, "Rename"):
-		if e.Movie.FolderPath == "" {
-			return event, webhook.ErrMissingFields
+		folders, err := renameFolders(e.Movie.FolderPath, e.RenamedFiles)
+		if err != nil {
+			return event, err
 		}
-
-		event.Folders = []string{e.Movie.FolderPath}
-		for _, renamed := range e.RenamedFiles {
-			if folder := webhook.ParentFolder(renamed.PreviousPath); folder != "" {
-				event.Folders = append(event.Folders, folder)
-			}
-		}
+		event.Folders = folders
 	}
 
 	// Other events, such as Test or Grab, have no folders to scan.
 	return event, nil
+}
+
+// renameFolders returns the movie folder and the old folder of each renamed
+// file. Older Radarr releases send no renamed files. The handler removes
+// duplicate folders.
+func renameFolders(movieFolder string, renamed []renamedMovieFile) ([]string, error) {
+	if movieFolder == "" {
+		return nil, webhook.ErrMissingFields
+	}
+
+	folders := []string{movieFolder}
+	for _, file := range renamed {
+		if folder := webhook.ParentFolder(file.PreviousPath); folder != "" {
+			folders = append(folders, folder)
+		}
+	}
+	return folders, nil
 }

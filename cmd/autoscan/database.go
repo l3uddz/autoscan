@@ -37,7 +37,7 @@ func openDatabase(ctx context.Context, path string) (*sql.DB, error) {
 
 	// sql.Open does not open the file, so check it here.
 	if err := db.PingContext(ctx); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	return db, nil

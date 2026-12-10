@@ -1,6 +1,7 @@
 [tools]
 go = "1.27"
 golangci-lint = "2.15.0"
+"go:golang.org/x/tools/cmd/deadcode" = "0.53.0"
 goreleaser = "2.20.2"
 
 [tasks.vendor]
@@ -21,9 +22,14 @@ description = "Format the Go files with the formatters in .golangci.yml"
 run = "golangci-lint fmt"
 
 [tasks.lint]
-description = "Check formatting, then run go vet, staticcheck, and the complexity limit"
-# fmt --diff fails on a file that needs formatting. Both skip vendor/.
-run = ["golangci-lint fmt --diff", "golangci-lint run"]
+description = "Check formatting, run golangci-lint, and check for unreachable code"
+# fmt --diff fails on a file that needs formatting. deadcode exits 0 even when
+# it reports unreachable functions, so fail when it produces any output.
+run = [
+  "golangci-lint fmt --diff",
+  "golangci-lint run",
+  'out="$(deadcode ./cmd/autoscan)" && if [ -n "$out" ]; then printf "%s\n" "$out" >&2; exit 1; fi',
+]
 
 [tasks.build]
 description = "Build a development binary in dist/"

@@ -44,7 +44,7 @@ func getRouter(c config, proc *processor.Processor, watchers []*inotify.Trigger)
 	r.Use(hlog.RequestIDHandler("id", "request-id"))
 	r.Use(hlog.URLHandler("url"))
 	r.Use(hlog.MethodHandler("method"))
-	r.Use(hlog.AccessHandler(func(r *http.Request, status, size int, duration time.Duration) {
+	r.Use(hlog.AccessHandler(func(r *http.Request, status, _ int, duration time.Duration) {
 		hlog.FromRequest(r).Debug().
 			Int("status", status).
 			Dur("duration", duration).
@@ -55,7 +55,7 @@ func getRouter(c config, proc *processor.Processor, watchers []*inotify.Trigger)
 	r.Get("/health", healthHandler)
 
 	protected := r.Group(func(r chi.Router) {
-		if c.Auth.Username != "" && c.Auth.Password != "" {
+		if c.Auth.enabled() {
 			r.Use(middleware.BasicAuth("Autoscan 1.x", map[string]string{c.Auth.Username: c.Auth.Password}))
 		}
 	})
@@ -101,7 +101,7 @@ func addTriggers(r chi.Router, callback autoscan.ProcessorFunc, configs []webhoo
 }
 
 // Other Handlers
-func healthHandler(rw http.ResponseWriter, r *http.Request) {
+func healthHandler(rw http.ResponseWriter, _ *http.Request) {
 	rw.WriteHeader(http.StatusOK)
 }
 

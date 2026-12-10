@@ -1,0 +1,33 @@
+schema: spec-driven
+
+context: |
+  - Maintained Go service (`l3uddz/autoscan`), built as a cross-platform static binary (`CGO_ENABLED=0` for Linux amd64/arm64/arm/v7 and macOS darwin using `modernc.org/sqlite`).
+  - Keep changes cross-platform safe across Linux and darwin (for example, `syscall.Stat_t` field widths differ between Linux and darwin).
+  - Existing SQLite migrations in `processor/migrations/` are immutable once released; schema changes add a new numbered SQL file and preserve `schema_migration` (`component = 'processor'`) compatibility.
+  - Preserve `config.yml` compatibility (Go duration strings and bare numeric nanoseconds, YAML merge keys `<<`, `KnownFields(true)`, explicit null zero values) and HTTP webhook / `/status` contracts unless a breaking change is explicitly requested.
+  - Code quality gates run via `mise run vendor`, `mise run test`, and `mise run lint`. Never suppress lint findings with `//nolint` comments; adjust `.golangci.yml` with a rationale comment only when agreed.
+  - Update `README.md` whenever user-facing behavior or configuration changes.
+  - Track work in GitHub issues on `l3uddz/autoscan`, work on short-lived branches `<type>/<issue>-<slug>` from `master`, and use Conventional Commits subjects (<=72 chars, lowercase scope).
+  - Always archive completed OpenSpec changes (`openspec archive`) and commit the synced specs/archive before reporting a PR as ready for review.
+
+rules:
+  proposal:
+    - State explicitly what is in scope and what is out of scope, and flag any observable behavior or public Go API changes separately from pure refactors.
+    - Reference the tracking GitHub issue when one exists.
+  specs:
+    - Every requirement MUST use SHALL/MUST and include at least one concrete `#### Scenario:` with GIVEN/WHEN/THEN or WHEN/THEN statements.
+    - Keep specs focused on observable behavior, contracts, and tooling guarantees rather than private implementation details.
+  design:
+    - Document key design tradeoffs, why tempting abstractions were rejected (KISS/YAGNI), and cross-platform implications (Linux and darwin).
+  tasks:
+    - Group tasks into small, reviewable commits that keep tests and linters green, ending with `mise run vendor`, `mise run test`, and `mise run lint`.
+
+operations:
+  apply:
+    guidance:
+      - Preserve observable behavior during refactors; keep any intentional behavior change in its own commit.
+      - Run `mise run vendor`, `mise run test`, and `mise run lint` before reporting completion.
+      - Archive the OpenSpec change (`openspec archive`) before telling the user a PR is ready for review.
+  archive:
+    guidance:
+      - Verify delta specs match the final implementation, run `openspec validate --all --strict`, and summarize the synced specs before reporting the PR ready for review.

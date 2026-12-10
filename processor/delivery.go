@@ -101,25 +101,10 @@ func (p *Processor) deliverScan(ctx context.Context, target *targetWorker, retry
 		return 0, false, err
 	}
 	err = target.client.Scan(ctx, scan.Scan)
-	if errors.Is(err, autoscan.ErrNoLibrary) {
-		delay, skipErr := p.skipScan(target, scan, err)
-		return delay, false, skipErr
-	}
 	if err != nil {
-		target.client = nil
-		// A request that the shutdown stopped is no failure of the target.
-		// The scan stays queued for the next start.
-		if ctx.Err() != nil {
-			return 0, false, ctx.Err()
-		}
-		if target.rejects(scan, err) {
-			delay, setAsideErr := p.setScanAside(target, scan, err)
-			return delay, false, setAsideErr
-		}
-		delay, retryErr := p.retryTarget(ctx, target, retryDelay, err)
-		return delay, false, retryErr
+		return p.handleScanError(ctx, target, scan, retryDelay, err)
 	}
-	result, err := p.store.completeDelivery(target.ID, scan)
+	result, err := p.store.completeDelivery(ctx, target.ID, scan)
 	if err != nil {
 		return 0, false, err
 	}
@@ -128,14 +113,33 @@ func (p *Processor) deliverScan(ctx context.Context, target *targetWorker, retry
 	return p.scanDelay, false, nil
 }
 
+func (p *Processor) handleScanError(ctx context.Context, target *targetWorker, scan queuedScan, retryDelay time.Duration, err error) (time.Duration, bool, error) {
+	if errors.Is(err, autoscan.ErrNoLibrary) {
+		delay, skipErr := p.skipScan(ctx, target, scan, err)
+		return delay, false, skipErr
+	}
+	target.client = nil
+	// A request that the shutdown stopped is no failure of the target.
+	// The scan stays queued for the next start.
+	if ctx.Err() != nil {
+		return 0, false, ctx.Err()
+	}
+	if target.recordRejection(scan, err) {
+		delay, setAsideErr := p.setScanAside(ctx, target, scan, err)
+		return delay, false, setAsideErr
+	}
+	delay, retryErr := p.retryTarget(ctx, target, retryDelay, err)
+	return delay, false, retryErr
+}
+
 // skipScan removes the delivery of a scan whose folder is in no library of
 // the target. The target answered, so its client stays connected, and the
 // skip does not count as a rejection. A scan that no target needs any more
 // counts as processed, as it does after a delivery. If a newer event for
 // the folder arrived during the delivery, the delivery stays for the new
 // revision, and only the skip of that revision counts.
-func (p *Processor) skipScan(target *targetWorker, scan queuedScan, reason error) (time.Duration, error) {
-	result, err := p.store.dropDelivery(target.ID, scan)
+func (p *Processor) skipScan(ctx context.Context, target *targetWorker, scan queuedScan, reason error) (time.Duration, error) {
+	result, err := p.store.dropDelivery(ctx, target.ID, scan)
 	if err != nil {
 		return 0, err
 	}
@@ -148,13 +152,13 @@ func (p *Processor) skipScan(target *targetWorker, scan queuedScan, reason error
 	return p.scanDelay, nil
 }
 
-// rejects counts a failed delivery of scan and reports whether the worker
+// recordRejection counts a failed delivery of scan and reports whether the worker
 // sets the scan aside. An error that means that the target is unavailable
 // does not count. A failed scan resets the client, so each counted failure
 // after the first follows a successful availability check. The worker sets
 // aside at most one scan between two successful deliveries, because a target
 // that rejects every scan is broken and must keep its scans.
-func (target *targetWorker) rejects(scan queuedScan, err error) bool {
+func (target *targetWorker) recordRejection(scan queuedScan, err error) bool {
 	if errors.Is(err, autoscan.ErrTargetUnavailable) {
 		return false
 	}
@@ -170,8 +174,8 @@ func (target *targetWorker) rejects(scan queuedScan, err error) bool {
 // as processed. Delivery continues with the next scan. If a newer event for
 // the folder arrived during the delivery, the delivery stays for the new
 // revision, and the worker can still set aside a scan.
-func (p *Processor) setScanAside(target *targetWorker, scan queuedScan, failure error) (time.Duration, error) {
-	result, err := p.store.dropDelivery(target.ID, scan)
+func (p *Processor) setScanAside(ctx context.Context, target *targetWorker, scan queuedScan, failure error) (time.Duration, error) {
+	result, err := p.store.dropDelivery(ctx, target.ID, scan)
 	if err != nil {
 		return 0, errors.Join(failure, err)
 	}

@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"io/fs"
 	"path"
@@ -31,14 +32,14 @@ func migrationVersion(name string) (int, error) {
 }
 
 func (m *Migrator) verify() error {
-	if _, err := m.db.Exec(sqlSchema); err != nil {
+	if _, err := m.db.ExecContext(context.Background(), sqlSchema); err != nil {
 		return fmt.Errorf("schema: %w", err)
 	}
 	return nil
 }
 
 func (m *Migrator) versions(component string) (map[int]bool, error) {
-	rows, err := m.db.Query(sqlVersions, component)
+	rows, err := m.db.QueryContext(context.Background(), sqlVersions, component)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
@@ -62,19 +63,20 @@ func (m *Migrator) versions(component string) (map[int]bool, error) {
 }
 
 func (m *Migrator) exec(component string, migration *migration) error {
-	tx, err := m.db.Begin()
+	ctx := context.Background()
+	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer tx.Rollback()
 
 	// exec migration
-	if _, err := tx.Exec(migration.Schema); err != nil {
+	if _, err := tx.ExecContext(ctx, migration.Schema); err != nil {
 		return fmt.Errorf("exec: %w", err)
 	}
 
 	// insert migration version
-	if _, err := tx.Exec(sqlInsertVersion, component, migration.Version); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlInsertVersion, component, migration.Version); err != nil {
 		return fmt.Errorf("schema_migration: %w", err)
 	}
 

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/l3uddz/autoscan"
-	"github.com/l3uddz/autoscan/migrate"
 
 	// sqlite3 driver
 	_ "modernc.org/sqlite"
@@ -45,6 +44,7 @@ func pendingScans(store *datastore) (scans []autoscan.Scan, err error) {
 }
 
 func getDatastore(t *testing.T) *datastore {
+	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -52,12 +52,8 @@ func getDatastore(t *testing.T) *datastore {
 
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	mg, err := migrate.New(db, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	ds, err := newDatastore(db, mg)
+	ds, err := newDatastore(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +133,7 @@ func TestUpsert(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.Name, func(t *testing.T) {
 			store := getDatastore(t)
-			err := store.Upsert(tc.Scans)
+			err := store.UpsertContext(t.Context(), tc.Scans)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -211,7 +207,7 @@ func TestGetAvailableScan(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.Name, func(t *testing.T) {
 			store := getDatastore(t)
-			err := store.Upsert(tc.GiveScans)
+			err := store.UpsertContext(t.Context(), tc.GiveScans)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -253,7 +249,7 @@ func TestCompleteDelivery(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.Name, func(t *testing.T) {
 			store := getDatastore(t)
-			err := store.Upsert(tc.GiveScans)
+			err := store.UpsertContext(t.Context(), tc.GiveScans)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -262,7 +258,7 @@ func TestCompleteDelivery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = store.completeDelivery("target", scan)
+			_, err = store.completeDelivery(t.Context(), "target", scan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,8 +283,7 @@ func TestScanRevisionMigrationKeepsPendingScans(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	mg, err := migrate.New(db, "migrations")
-	if err != nil {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migration (component VARCHAR(255) NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (component, version))`); err != nil {
 		t.Fatal(err)
 	}
 	schema, err := migrations.ReadFile("migrations/1_init.sql")
@@ -308,7 +303,7 @@ func TestScanRevisionMigrationKeepsPendingScans(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store, err := newDatastore(db, mg)
+	store, err := newDatastore(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,14 +315,14 @@ func TestScanRevisionMigrationKeepsPendingScans(t *testing.T) {
 	if err != nil || scan.Scan != first {
 		t.Fatalf("first scan after upgrade = %+v, %v, want %+v, nil", scan.Scan, err, first)
 	}
-	if _, err := store.completeDelivery("target", scan); err != nil {
+	if _, err := store.completeDelivery(t.Context(), "target", scan); err != nil {
 		t.Fatal(err)
 	}
 	otherTargetScan, err := store.GetAvailableScan(t.Context(), "other target", time.Now())
 	if err != nil || otherTargetScan.Scan != first {
 		t.Fatalf("other target's first scan after upgrade = %+v, %v, want %+v, nil", otherTargetScan.Scan, err, first)
 	}
-	if _, err := store.completeDelivery("other target", otherTargetScan); err != nil {
+	if _, err := store.completeDelivery(t.Context(), "other target", otherTargetScan); err != nil {
 		t.Fatal(err)
 	}
 	remaining, err := pendingScans(store)
@@ -339,13 +334,13 @@ func TestScanRevisionMigrationKeepsPendingScans(t *testing.T) {
 func TestQueuedScansSurviveAStartupWithoutTargets(t *testing.T) {
 	store := getDatastore(t)
 	scan := autoscan.Scan{Folder: "queued", Time: time.Now().UTC().Add(-time.Hour)}
-	if err := store.Upsert([]autoscan.Scan{scan}); err != nil {
+	if err := store.UpsertContext(t.Context(), []autoscan.Scan{scan}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.configureTargets(nil); err != nil {
 		t.Fatal(err)
 	}
-	if statuses, _, err := store.queueStatus(t.Context()); err != nil || len(statuses) != 0 {
+	if statuses, _, _, err := store.queueStatus(t.Context()); err != nil || len(statuses) != 0 {
 		t.Fatalf("target statuses = %+v, %v, want no configured targets", statuses, err)
 	}
 	if err := store.configureTargets([]Target{{ID: "new target"}}); err != nil {
@@ -407,7 +402,7 @@ func TestGetAvailableScanComparesTimesAcrossOffsets(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.Name, func(t *testing.T) {
 			store := getDatastore(t)
-			if err := store.Upsert(tc.GiveScans); err != nil {
+			if err := store.UpsertContext(t.Context(), tc.GiveScans); err != nil {
 				t.Fatal(err)
 			}
 
@@ -447,11 +442,8 @@ func TestStartupStoresEarlierScanTimesInUTC(t *testing.T) {
 		}
 	}
 
-	mg, err := migrate.New(store.db, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if store, err = newDatastore(store.db, mg); err != nil {
+	var err error
+	if store, err = newDatastore(store.db); err != nil {
 		t.Fatal(err)
 	}
 
@@ -478,7 +470,7 @@ func TestStartupStoresEarlierScanTimesInUTC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.completeDelivery("target", scan); err != nil {
+		if _, err := store.completeDelivery(t.Context(), "target", scan); err != nil {
 			t.Fatal(err)
 		}
 		delivered = append(delivered, scan.Folder)

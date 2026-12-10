@@ -9,24 +9,150 @@ issues:
 
 linters:
   default: none
+  # Curated full practical suite. Intentionally omitted:
+  # - unconvert: flags uint64(st.Dev) on Linux amd64, but GOOS=darwin requires
+  #   it because syscall.Stat_t.Dev is int32 on macOS.
+  # - iface: false-positives on autoscan.Target, which lives in the root
+  #   vocabulary package and is consumed by processor and targets/*.
+  # - mutually conflicting or framework-specific linters (e.g. wsl_v5,
+  #   nlreturn, exhaustruct_v5, ireturn, mnd, err113, wrapcheck, varnamelen,
+  #   gochecknoglobals, tagliatelle, lll, arangolint, clickhouselint).
   enable:
-    - govet # the analyzers of go vet
-    - staticcheck # staticcheck, gosimple, and stylecheck: all checks below
-    - unused # staticcheck U1000: unused code
-    - gocognit # cognitive complexity of each function
+    - asasalint
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - canonicalheader
+    - containedctx
+    - contextcheck
+    - copyloopvar
+    - dogsled
+    - dupl
+    - dupword
+    - durationcheck
+    - errcheck
+    - errchkjson
+    - errname
+    - errorlint
+    - exptostd
+    - fatcontext
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gochecknoinits
+    - gocognit
+    - gocritic
+    - gocyclo
+    - godox
+    - goprintffuncname
+    - gosec
+    - govet
+    - ineffassign
+    - interfacebloat
+    - intrange
+    - iotamixing
+    - makezero
+    - mirror
+    - misspell
+    - modernize
+    - nakedret
+    - nestif
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - noctx
+    - nolintlint
+    - nosprintfhostport
+    - perfsprint
+    - prealloc
+    - predeclared
+    - reassign
+    - recvcheck
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - thelper
+    - tparallel
+    - unparam
+    - unqueryvet
+    - unused
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - zerologlint
   settings:
     staticcheck:
       # Every check, also the style checks. Disable a check only with a
       # reason here.
       checks: ["all"]
     gocognit:
-      # A function with a cognitive complexity above this fails.
-      min-complexity: 15
+      # A production function with cognitive complexity above 10 fails.
+      min-complexity: 10
+    gocyclo:
+      # A production function with cyclomatic complexity above 10 fails.
+      min-complexity: 10
+    nestif:
+      # nestif reports a score >= min-complexity; 6 fails a score above 5.
+      min-complexity: 6
+    dupl:
+      threshold: 100
+    gosec:
+      excludes:
+        # Opening the user-configured --config file path is intentional.
+        - G304
+    errcheck:
+      exclude-functions:
+        # Deferred rollback/close on cleanup paths after commit or failure.
+        - (*database/sql.Tx).Rollback
+        - (*database/sql.Rows).Close
+        - (*database/sql.DB).Close
+        - (*os.File).Close
+        - (net.Listener).Close
+    revive:
+      rules:
+        # Keep structural and unused-parameter checks without forcing trivial
+        # doc comments that merely restate identifiers.
+        - name: unused-parameter
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: var-declaration
+        - name: var-naming
   exclusions:
     rules:
-      # Test tables and set-up add branches, but no risk.
+      # syscall.Stat_t.Dev is int32 on darwin/BSD and uint64 on Linux; the
+      # value is only used as an opaque map key, not as a numeric quantity.
+      - path: triggers/inotify/fileid_unix\.go
+        linters:
+          - gosec
+        text: "G115:"
+      # Test tables, helpers, and fixtures add branches and omit production
+      # context/security boilerplate without risk.
       - path: _test\.go
-        linters: [gocognit]
+        linters:
+          - gocognit
+          - gocyclo
+          - nestif
+          - dupl
+          - gosec
+          - errcheck
+          - noctx
+          - prealloc
 
 formatters:
   enable:

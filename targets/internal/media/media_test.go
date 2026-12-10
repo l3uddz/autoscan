@@ -87,7 +87,7 @@ func TestMatchingIgnoresEmptyPathsAndDeduplicatesNames(t *testing.T) {
 func TestSendUpdated(t *testing.T) {
 	var method, path, contentType string
 	var body map[string][]map[string]string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		method, path, contentType = r.Method, r.URL.Path, r.Header.Get("Content-Type")
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("Decoding body: %v", err)

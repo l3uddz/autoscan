@@ -373,7 +373,7 @@ func TestTriggerRunStopsOnCancel(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	trigger, err := New(Config{
 		Paths: []PathConfig{{Path: watched}, {Path: missing}},
-	}, func(...autoscan.Scan) error { return nil })
+	}, func(context.Context, ...autoscan.Scan) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestTriggerRunFlushesPendingScansWhenCreateWalkStalls(t *testing.T) {
 	trigger, err := New(Config{
 		Priority: 2,
 		Paths:    []PathConfig{{Path: root}},
-	}, func(scans ...autoscan.Scan) error {
+	}, func(_ context.Context, scans ...autoscan.Scan) error {
 		for _, s := range scans {
 			flushed <- s
 		}
@@ -597,9 +597,9 @@ func TestConcurrentWatchDirAndRenameLeavesNoStaleWatches(t *testing.T) {
 		<-regDone
 
 		waitFor(t, 2*time.Second, "watches and index below renamed parent to clear", func() bool {
-			d.watchedMu.Lock()
-			defer d.watchedMu.Unlock()
-			for watched := range d.watched {
+			d.watches.mu.Lock()
+			defer d.watches.mu.Unlock()
+			for watched := range d.watches.watched {
 				if isWithin(watched, parent) {
 					return false
 				}
@@ -688,7 +688,7 @@ func TestTriggerRunFlushesPendingScansOnCancel(t *testing.T) {
 	trigger, err := New(Config{
 		Priority: 2,
 		Paths:    []PathConfig{{Path: root}},
-	}, func(scans ...autoscan.Scan) error {
+	}, func(_ context.Context, scans ...autoscan.Scan) error {
 		for _, s := range scans {
 			flushed <- s
 		}
