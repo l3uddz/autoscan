@@ -113,8 +113,9 @@ A lint failure fails the `build` job.
   `noctx`, `contextcheck`, `gocritic`, `modernize`, `revive`, `gocognit`,
   `gocyclo`, and `nestif`).
 - `gocognit` and `gocyclo` fail a production function with a cognitive or
-  cyclomatic complexity above 10 (`nestif` caps nesting at 5). Tests are
-  exempt. Split a function that grows above the limit into named steps.
+  cyclomatic complexity above 10 (`nestif` caps nesting complexity score at 5).
+  Tests are exempt. Split a function that grows above the limit into named
+  steps.
 - `deadcode ./cmd/autoscan` fails if any production function is unreachable
   from `main()`.
 - Fix each finding. Do not hide one with a `//nolint` comment. Disable a

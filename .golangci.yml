@@ -92,7 +92,8 @@ linters:
       # A production function with cyclomatic complexity above 10 fails.
       min-complexity: 10
     nestif:
-      min-complexity: 5
+      # nestif reports a score >= min-complexity; 6 fails a score above 5.
+      min-complexity: 6
     dupl:
       threshold: 100
     gosec:
