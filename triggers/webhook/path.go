@@ -107,10 +107,9 @@ func cleanRootedSuffix(prefix, suffix string) string {
 	return prefix + cleaned
 }
 
-// ParentFolder returns the folder of the file at the absolute path file.
-// It cleans a Unix path, as path.Dir does. A root folder, such as "/" or
-// "C:\", keeps its separator. ParentFolder returns "" for a path without a
-// folder.
+// ParentFolder returns the cleaned folder of the file at the absolute path file.
+// A root folder, such as "/", "C:\", or "\\?\C:\", keeps its separator.
+// ParentFolder returns "" for a path without a folder.
 func ParentFolder(file string) string {
 	if !windowsPath(file) {
 		if !strings.Contains(file, "/") {
@@ -130,7 +129,7 @@ func ParentFolder(file string) string {
 	case i == 2 && file[1] == ':', isDeviceVolumeRoot(file, i):
 		return file[:i+1]
 	default:
-		return file[:i]
+		return CleanFolder(file[:i])
 	}
 }
 

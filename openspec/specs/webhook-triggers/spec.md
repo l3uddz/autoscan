@@ -52,7 +52,5 @@ Each `-arr` trigger SHALL parse its upstream event schema (`Sonarr`: `Download`,
 - **THEN** it queues `movie.folderPath` plus the parent of each `renamedMovieFiles[].previousPath`
 
 #### Scenario: Windows drive, UNC, and device volume paths preserved
-- **WHEN** `CleanFolder` cleans a Windows path such as `C:\TV\Show\..`, `\\server\share\dir\..`, or `\\?\UNC\server\share\dir\..`
+- **WHEN** `CleanFolder` or `ParentFolder` processes a Windows path such as `C:\TV\Show\..`, `\\server\share\..\file.mkv`, or `\\?\UNC\server\share\dir\..`
 - **THEN** it keeps the volume prefix and separator style without allowing `..` to escape the volume root
-- **WHEN** `ParentFolder` extracts the parent of a Windows file path such as `C:\TV\Show\ep.mkv` or `\\?\C:\ep.mkv`
-- **THEN** it preserves the separator style and keeps drive and device volume roots intact
