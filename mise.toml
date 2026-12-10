@@ -23,8 +23,13 @@ run = "golangci-lint fmt"
 
 [tasks.lint]
 description = "Check formatting, run golangci-lint, and check for unreachable code"
-# fmt --diff fails on a file that needs formatting. All checks skip vendor/.
-run = ["golangci-lint fmt --diff", "golangci-lint run", "deadcode ./cmd/autoscan"]
+# fmt --diff fails on a file that needs formatting. deadcode exits 0 even when
+# it reports unreachable functions, so fail when it produces any output.
+run = [
+  "golangci-lint fmt --diff",
+  "golangci-lint run",
+  'out="$(deadcode ./cmd/autoscan)" && if [ -n "$out" ]; then printf "%s\n" "$out" >&2; exit 1; fi',
+]
 
 [tasks.build]
 description = "Build a development binary in dist/"
