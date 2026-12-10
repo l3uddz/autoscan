@@ -104,7 +104,7 @@ func (p *Processor) deliverScan(ctx context.Context, target *targetWorker, retry
 	if err != nil {
 		return p.handleScanError(ctx, target, scan, retryDelay, err)
 	}
-	result, err := p.store.completeDelivery(target.ID, scan)
+	result, err := p.store.completeDelivery(ctx, target.ID, scan)
 	if err != nil {
 		return 0, false, err
 	}
@@ -115,7 +115,7 @@ func (p *Processor) deliverScan(ctx context.Context, target *targetWorker, retry
 
 func (p *Processor) handleScanError(ctx context.Context, target *targetWorker, scan queuedScan, retryDelay time.Duration, err error) (time.Duration, bool, error) {
 	if errors.Is(err, autoscan.ErrNoLibrary) {
-		delay, skipErr := p.skipScan(target, scan, err)
+		delay, skipErr := p.skipScan(ctx, target, scan, err)
 		return delay, false, skipErr
 	}
 	target.client = nil
@@ -125,7 +125,7 @@ func (p *Processor) handleScanError(ctx context.Context, target *targetWorker, s
 		return 0, false, ctx.Err()
 	}
 	if target.recordRejection(scan, err) {
-		delay, setAsideErr := p.setScanAside(target, scan, err)
+		delay, setAsideErr := p.setScanAside(ctx, target, scan, err)
 		return delay, false, setAsideErr
 	}
 	delay, retryErr := p.retryTarget(ctx, target, retryDelay, err)
@@ -138,8 +138,8 @@ func (p *Processor) handleScanError(ctx context.Context, target *targetWorker, s
 // counts as processed, as it does after a delivery. If a newer event for
 // the folder arrived during the delivery, the delivery stays for the new
 // revision, and only the skip of that revision counts.
-func (p *Processor) skipScan(target *targetWorker, scan queuedScan, reason error) (time.Duration, error) {
-	result, err := p.store.dropDelivery(target.ID, scan)
+func (p *Processor) skipScan(ctx context.Context, target *targetWorker, scan queuedScan, reason error) (time.Duration, error) {
+	result, err := p.store.dropDelivery(ctx, target.ID, scan)
 	if err != nil {
 		return 0, err
 	}
@@ -174,8 +174,8 @@ func (target *targetWorker) recordRejection(scan queuedScan, err error) bool {
 // as processed. Delivery continues with the next scan. If a newer event for
 // the folder arrived during the delivery, the delivery stays for the new
 // revision, and the worker can still set aside a scan.
-func (p *Processor) setScanAside(target *targetWorker, scan queuedScan, failure error) (time.Duration, error) {
-	result, err := p.store.dropDelivery(target.ID, scan)
+func (p *Processor) setScanAside(ctx context.Context, target *targetWorker, scan queuedScan, failure error) (time.Duration, error) {
+	result, err := p.store.dropDelivery(ctx, target.ID, scan)
 	if err != nil {
 		return 0, errors.Join(failure, err)
 	}

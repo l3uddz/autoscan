@@ -381,7 +381,7 @@ func startServers(hosts []string, port int, handler http.Handler, fail func(erro
 		ln, err := lc.Listen(context.Background(), "tcp", listenAddr(host, port))
 		if err != nil {
 			for _, open := range listeners {
-				open.Close()
+				_ = open.Close()
 			}
 			return nil, err
 		}

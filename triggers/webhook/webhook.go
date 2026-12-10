@@ -81,6 +81,7 @@ type handler struct {
 }
 
 func (h handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	reqCtx := r.Context()
 	r = h.withLogLevel(r)
 	rlog := hlog.FromRequest(r)
 
@@ -109,7 +110,7 @@ func (h handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.callback(context.Background(), scans...); err != nil {
+	if err := h.callback(context.WithoutCancel(reqCtx), scans...); err != nil {
 		rlog.Error().Err(err).Msg("Processor could not process scans")
 		rw.WriteHeader(http.StatusInternalServerError)
 		return

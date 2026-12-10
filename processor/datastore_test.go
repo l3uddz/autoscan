@@ -258,7 +258,7 @@ func TestCompleteDelivery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = store.completeDelivery("target", scan)
+			_, err = store.completeDelivery(t.Context(), "target", scan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -315,14 +315,14 @@ func TestScanRevisionMigrationKeepsPendingScans(t *testing.T) {
 	if err != nil || scan.Scan != first {
 		t.Fatalf("first scan after upgrade = %+v, %v, want %+v, nil", scan.Scan, err, first)
 	}
-	if _, err := store.completeDelivery("target", scan); err != nil {
+	if _, err := store.completeDelivery(t.Context(), "target", scan); err != nil {
 		t.Fatal(err)
 	}
 	otherTargetScan, err := store.GetAvailableScan(t.Context(), "other target", time.Now())
 	if err != nil || otherTargetScan.Scan != first {
 		t.Fatalf("other target's first scan after upgrade = %+v, %v, want %+v, nil", otherTargetScan.Scan, err, first)
 	}
-	if _, err := store.completeDelivery("other target", otherTargetScan); err != nil {
+	if _, err := store.completeDelivery(t.Context(), "other target", otherTargetScan); err != nil {
 		t.Fatal(err)
 	}
 	remaining, err := pendingScans(store)
@@ -470,7 +470,7 @@ func TestStartupStoresEarlierScanTimesInUTC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.completeDelivery("target", scan); err != nil {
+		if _, err := store.completeDelivery(t.Context(), "target", scan); err != nil {
 			t.Fatal(err)
 		}
 		delivered = append(delivered, scan.Folder)

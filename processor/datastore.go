@@ -63,26 +63,8 @@ func (store *datastore) storeScanTimesInUTC() error {
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.QueryContext(ctx, `SELECT folder, time FROM scan WHERE time NOT LIKE ?`, "%"+storedUTCSuffix)
+	scans, err := nonUTCScans(ctx, tx)
 	if err != nil {
-		return err
-	}
-	var scans []autoscan.Scan
-	for rows.Next() {
-		var scan autoscan.Scan
-		if err := rows.Scan(&scan.Folder, &scan.Time); err != nil {
-			rows.Close()
-			return err
-		}
-		scans = append(scans, scan)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	// Close the rows before the updates, because the connection pool can
-	// have only one connection.
-	if err := rows.Close(); err != nil {
 		return err
 	}
 
@@ -92,6 +74,26 @@ func (store *datastore) storeScanTimesInUTC() error {
 		}
 	}
 	return tx.Commit()
+}
+
+// nonUTCScans reads all non-UTC scan rows and closes the result set before
+// returning, because the SQLite connection pool has only one connection.
+func nonUTCScans(ctx context.Context, tx *sql.Tx) ([]autoscan.Scan, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT folder, time FROM scan WHERE time NOT LIKE ?`, "%"+storedUTCSuffix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var scans []autoscan.Scan
+	for rows.Next() {
+		var scan autoscan.Scan
+		if err := rows.Scan(&scan.Folder, &scan.Time); err != nil {
+			return nil, err
+		}
+		scans = append(scans, scan)
+	}
+	return scans, rows.Err()
 }
 
 const sqlUpsert = `
