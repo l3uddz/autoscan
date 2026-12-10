@@ -597,9 +597,9 @@ func TestConcurrentWatchDirAndRenameLeavesNoStaleWatches(t *testing.T) {
 		<-regDone
 
 		waitFor(t, 2*time.Second, "watches and index below renamed parent to clear", func() bool {
-			d.watchedMu.Lock()
-			defer d.watchedMu.Unlock()
-			for watched := range d.watched {
+			d.watches.mu.Lock()
+			defer d.watches.mu.Unlock()
+			for watched := range d.watches.watched {
 				if isWithin(watched, parent) {
 					return false
 				}
