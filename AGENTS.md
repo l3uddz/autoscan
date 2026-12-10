@@ -48,8 +48,8 @@ Apply SOLID, KISS, DRY, and YAGNI to each code change.
 - Add abstractions, configuration, and dependencies only for current needs.
 - Before delivery, review the diff for duplicated rules, unnecessary
   abstraction, and unused code. Fix the problems that the change introduces.
-- Keep each production function at a cognitive complexity of 15 or less.
-  `mise run lint` enforces it.
+- Keep each production function at a cognitive and cyclomatic complexity of
+  10 or less. `mise run lint` enforces it.
 - Preserve behavior outside the requested scope. Keep input validation and
   error handling that prevents lost work.
 
@@ -85,8 +85,8 @@ Apply SOLID, KISS, DRY, and YAGNI to each code change.
 ## Checks
 
 You need [mise](https://mise.jdx.dev). Run `mise install` once to install
-the Go, goreleaser, and golangci-lint versions from `mise.toml`. CI installs the same
-versions. Run `mise tasks` to list the tasks.
+the Go, goreleaser, golangci-lint, and deadcode versions from `mise.toml`. CI
+installs the same versions. Run `mise tasks` to list the tasks.
 
 The required `build` job runs the following commands in order before
 packaging. Run the same commands before you push.
@@ -102,17 +102,21 @@ mise run lint
 commit those changes with the change that caused them. If `go mod tidy`
 changes the committed files, CI fails.
 
-`mise run lint` runs golangci-lint with the configuration in
-`.golangci.yml`. A lint failure fails the `build` job.
+`mise run lint` runs golangci-lint with the configuration in `.golangci.yml`
+and checks for unreachable production functions with `deadcode ./cmd/autoscan`.
+A lint failure fails the `build` job.
 
 - `golangci-lint fmt --diff` fails if a file needs `gofmt`. Then run
   `mise run format`, which rewrites the files in the `gofmt` format.
-- `golangci-lint run` runs the analyzers of `go vet`, every staticcheck
-  check, including the style checks (`ST*`) and unused code (`U1000`), and
-  `gocognit`.
-- `gocognit` fails a production function with a cognitive complexity
-  above 15. Tests are exempt. Split a function that grows above the limit
-  into named steps.
+- `golangci-lint run` runs the full curated suite in `.golangci.yml` (including
+  `go vet`, `staticcheck` all, `unused`, `unparam`, `errcheck`, `gosec`,
+  `noctx`, `contextcheck`, `gocritic`, `modernize`, `revive`, `gocognit`,
+  `gocyclo`, and `nestif`).
+- `gocognit` and `gocyclo` fail a production function with a cognitive or
+  cyclomatic complexity above 10 (`nestif` caps nesting at 5). Tests are
+  exempt. Split a function that grows above the limit into named steps.
+- `deadcode ./cmd/autoscan` fails if any production function is unreachable
+  from `main()`.
 - Fix each finding. Do not hide one with a `//nolint` comment. Disable a
   check only in `.golangci.yml`, with the reason in a comment, and only
   after the maintainer agrees.
@@ -167,6 +171,8 @@ such as `fix/<issue>-<slug>`, runs CI only after you open a PR into `master`.
   or `ci`.
 - Track work in GitHub issues on this repository. If no issue exists, create
   one before you start, or ask the user. Do not invent an issue number.
+- Archive completed OpenSpec changes (`openspec archive`) and commit the synced
+  specs and archive before telling the maintainer a PR is ready for review.
 - The repository allows only merge commits. It deletes the source branch after
   a merge. It allows auto-merge. It has no PR template.
 - The `master protection` ruleset protects `master`. It requires the `build`

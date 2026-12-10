@@ -1,6 +1,7 @@
 [tools]
 go = "1.27"
 golangci-lint = "2.15.0"
+"go:golang.org/x/tools/cmd/deadcode" = "0.53.0"
 goreleaser = "2.20.2"
 
 [tasks.vendor]
@@ -21,9 +22,9 @@ description = "Format the Go files with the formatters in .golangci.yml"
 run = "golangci-lint fmt"
 
 [tasks.lint]
-description = "Check formatting, then run go vet, staticcheck, and the complexity limit"
-# fmt --diff fails on a file that needs formatting. Both skip vendor/.
-run = ["golangci-lint fmt --diff", "golangci-lint run"]
+description = "Check formatting, run golangci-lint, and check for unreachable code"
+# fmt --diff fails on a file that needs formatting. All checks skip vendor/.
+run = ["golangci-lint fmt --diff", "golangci-lint run", "deadcode ./cmd/autoscan"]
 
 [tasks.build]
 description = "Build a development binary in dist/"
