@@ -21,7 +21,7 @@ func addScans(t *testing.T, proc *Processor, folders ...string) {
 	t.Helper()
 	for i, folder := range folders {
 		scan := autoscan.Scan{Folder: folder, Priority: len(folders) - i, Time: time.Now().Add(-time.Minute)}
-		if err := proc.Add(scan); err != nil {
+		if err := proc.Add(t.Context(), scan); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -147,7 +147,7 @@ func TestNegativeMinimumAgeWaitsForScanTime(t *testing.T) {
 		target := &fakeTarget{}
 		proc := testProcessorWithConfig(t, Config{MinimumAge: -time.Minute, Targets: []Target{connectedTarget("server", target)}})
 		// A scan time in the future, for example after the clock went back.
-		if err := proc.Add(autoscan.Scan{Folder: "folder", Time: time.Now().Add(30 * time.Second)}); err != nil {
+		if err := proc.Add(t.Context(), autoscan.Scan{Folder: "folder", Time: time.Now().Add(30 * time.Second)}); err != nil {
 			t.Fatal(err)
 		}
 		defer startProcessor(t, proc)()
@@ -165,7 +165,7 @@ func TestSkipOfOldRevisionCountsOnce(t *testing.T) {
 		target := &fakeTarget{onScan: func(scan autoscan.Scan) error {
 			// A new event for the folder arrives during the first attempt.
 			if attempts.Add(1) == 1 {
-				if err := proc.Add(autoscan.Scan{Folder: scan.Folder, Time: time.Now().Add(-time.Minute)}); err != nil {
+				if err := proc.Add(t.Context(), autoscan.Scan{Folder: scan.Folder, Time: time.Now().Add(-time.Minute)}); err != nil {
 					t.Error(err)
 				}
 			}
@@ -265,7 +265,7 @@ func TestNewerEventKeepsSetAsideAllowance(t *testing.T) {
 		target := &fakeTarget{onScan: func(scan autoscan.Scan) error {
 			// A new event for the folder arrives during the fifth attempt.
 			if attempts.Add(1) == maxScanAttempts {
-				if err := proc.Add(autoscan.Scan{Folder: scan.Folder, Time: time.Now().Add(-time.Minute)}); err != nil {
+				if err := proc.Add(t.Context(), autoscan.Scan{Folder: scan.Folder, Time: time.Now().Add(-time.Minute)}); err != nil {
 					t.Error(err)
 				}
 			}

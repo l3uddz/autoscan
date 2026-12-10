@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -94,7 +95,7 @@ func TestHandler(t *testing.T) {
 			parse := func(*http.Request) (Event, error) { return tc.Event, tc.ParseErr }
 			var got []string
 			var times []time.Time
-			callback := func(scans ...autoscan.Scan) error {
+			callback := func(_ context.Context, scans ...autoscan.Scan) error {
 				for _, scan := range scans {
 					if scan.Priority != 3 {
 						t.Errorf("Got scan %+v, want priority 3", scan)
@@ -263,7 +264,7 @@ func TestHandlerRejectsOversizedBody(t *testing.T) {
 		var v string
 		return Event{Type: "Download", Folders: []string{"/data/tv"}}, DecodeJSON(r, &v)
 	}
-	callback := func(...autoscan.Scan) error {
+	callback := func(context.Context, ...autoscan.Scan) error {
 		t.Error("Handler sent scans to the processor for an oversized body")
 		return nil
 	}

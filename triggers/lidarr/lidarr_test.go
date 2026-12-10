@@ -1,6 +1,7 @@
 package lidarr
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -116,7 +117,7 @@ func TestHandler(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.Name, func(t *testing.T) {
-			callback := func(scans ...autoscan.Scan) error {
+			callback := func(_ context.Context, scans ...autoscan.Scan) error {
 				// The webhook package tests the scan time.
 				for i := range scans {
 					scans[i].Time = time.Time{}

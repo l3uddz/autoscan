@@ -22,7 +22,7 @@ type Scan struct {
 }
 
 // A ProcessorFunc receives the scans of a trigger.
-type ProcessorFunc func(...Scan) error
+type ProcessorFunc func(context.Context, ...Scan) error
 
 // A Target receives a Scan from the Processor and translates the Scan
 // into a format understood by the target. ctx ends a request when
@@ -56,19 +56,14 @@ type compiledRewrite struct {
 // NewRewriter returns a Rewriter that applies the first rule whose From
 // pattern matches the input. If no rule matches, it returns the input.
 func NewRewriter(rewriteRules []Rewrite) (Rewriter, error) {
-	patterns := make([]string, 0, len(rewriteRules))
+	rules := make([]compiledRewrite, 0, len(rewriteRules))
 	for _, rule := range rewriteRules {
-		patterns = append(patterns, rule.From)
-	}
+		re, err := regexp.Compile(rule.From)
+		if err != nil {
+			return nil, fmt.Errorf("compiling rewrite: %v: %w", rule.From, err)
+		}
 
-	rewrites, err := compilePatterns("rewrite", patterns)
-	if err != nil {
-		return nil, err
-	}
-
-	rules := make([]compiledRewrite, len(rewrites))
-	for i, re := range rewrites {
-		rules[i] = compiledRewrite{from: re, to: rewriteRules[i].To}
+		rules = append(rules, compiledRewrite{from: re, to: rule.To})
 	}
 
 	rewriter := func(input string) string {

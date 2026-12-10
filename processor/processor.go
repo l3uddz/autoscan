@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/l3uddz/autoscan"
-	"github.com/l3uddz/autoscan/migrate"
 )
 
 type Config struct {
@@ -22,8 +21,7 @@ type Config struct {
 	ScanDelay  time.Duration
 	Targets    []Target
 
-	DB       *sql.DB
-	Migrator *migrate.Migrator
+	DB *sql.DB
 }
 
 // Target identifies a configured destination across restarts. Open can contact
@@ -44,7 +42,7 @@ type TargetStatus struct {
 }
 
 func New(c Config) (*Processor, error) {
-	store, err := newDatastore(c.DB, c.Migrator)
+	store, err := newDatastore(c.DB)
 	if err != nil {
 		return nil, err
 	}
@@ -79,11 +77,7 @@ type Processor struct {
 	anchorProbe *anchorProbe
 }
 
-func (p *Processor) Add(scans ...autoscan.Scan) error {
-	return p.AddContext(context.Background(), scans...)
-}
-
-func (p *Processor) AddContext(ctx context.Context, scans ...autoscan.Scan) error {
+func (p *Processor) Add(ctx context.Context, scans ...autoscan.Scan) error {
 	if err := p.store.UpsertContext(ctx, scans); err != nil {
 		return err
 	}

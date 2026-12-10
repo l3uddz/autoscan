@@ -25,7 +25,7 @@ func TestStatusReadyAfterReconnectWithYoungScans(t *testing.T) {
 			return &fakeTarget{}, nil
 		}}
 		proc := testProcessorWithConfig(t, Config{MinimumAge: time.Hour, Targets: []Target{target}})
-		if err := proc.Add(autoscan.Scan{Folder: "young", Time: time.Now()}); err != nil {
+		if err := proc.Add(t.Context(), autoscan.Scan{Folder: "young", Time: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		defer startProcessor(t, proc)()

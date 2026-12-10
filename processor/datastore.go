@@ -32,8 +32,11 @@ var (
 	migrations embed.FS
 )
 
-func newDatastore(db *sql.DB, mg *migrate.Migrator) (*datastore, error) {
-	// migrations
+func newDatastore(db *sql.DB) (*datastore, error) {
+	mg, err := migrate.New(db, "migrations")
+	if err != nil {
+		return nil, fmt.Errorf("initialise migrator: %w", err)
+	}
 	if err := mg.Migrate(migrations, "processor"); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -108,10 +111,6 @@ func (store *datastore) upsert(ctx context.Context, tx *sql.Tx, scan autoscan.Sc
 		SELECT id, ? FROM scan_target
 	`, scan.Folder)
 	return err
-}
-
-func (store *datastore) Upsert(scans []autoscan.Scan) error {
-	return store.UpsertContext(context.Background(), scans)
 }
 
 func (store *datastore) UpsertContext(ctx context.Context, scans []autoscan.Scan) error {

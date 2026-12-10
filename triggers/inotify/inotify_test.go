@@ -1,6 +1,7 @@
 package inotify
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -119,7 +120,7 @@ func TestGetPathObject(t *testing.T) {
 
 func TestNewRejectsEmptyPath(t *testing.T) {
 	c := Config{Paths: []PathConfig{{Path: "/mnt/tv"}, {}}}
-	if _, err := New(c, func(...autoscan.Scan) error { return nil }); !errors.Is(err, errEmptyPath) {
+	if _, err := New(c, func(context.Context, ...autoscan.Scan) error { return nil }); !errors.Is(err, errEmptyPath) {
 		t.Errorf("New returned %v, want %v", err, errEmptyPath)
 	}
 }
@@ -134,7 +135,7 @@ func TestNewDoesNotMutatePathRuleSlices(t *testing.T) {
 		Rewrite: []autoscan.Rewrite{{From: "^/c/", To: "/d/"}},
 		Paths:   []PathConfig{{Path: "/mnt/tv", Rewrite: pathRewrites}},
 	}
-	if _, err := New(c, func(...autoscan.Scan) error { return nil }); err != nil {
+	if _, err := New(c, func(context.Context, ...autoscan.Scan) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if sentinel[1].From != "keep" {

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/l3uddz/autoscan"
-	"github.com/l3uddz/autoscan/migrate"
 )
 
 func TestTargetDeliveryRecoversAfterRestart(t *testing.T) {
@@ -43,7 +42,7 @@ func TestTargetDeliveryRecoversAfterRestart(t *testing.T) {
 		proc, db := open()
 		first := autoscan.Scan{Folder: "first", Priority: 2, Time: time.Now().Add(-time.Hour)}
 		second := autoscan.Scan{Folder: "second", Priority: 1, Time: first.Time}
-		if err := proc.Add(first, second); err != nil {
+		if err := proc.Add(t.Context(), first, second); err != nil {
 			t.Fatal(err)
 		}
 
@@ -108,7 +107,7 @@ func TestScanFailureRetriesOnlyItsTarget(t *testing.T) {
 			Targets: []Target{connectedTarget("healthy", healthy), connectedTarget("flaky", flaky)},
 		})
 		scan := autoscan.Scan{Folder: "first", Time: time.Now().Add(-time.Minute)}
-		if err := proc.Add(scan); err != nil {
+		if err := proc.Add(t.Context(), scan); err != nil {
 			t.Fatal(err)
 		}
 		defer startProcessor(t, proc)()
@@ -128,7 +127,7 @@ func TestScanFailureRetriesOnlyItsTarget(t *testing.T) {
 
 		failing.Store(true)
 		scan.Folder = "second"
-		if err := proc.Add(scan); err != nil {
+		if err := proc.Add(t.Context(), scan); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -146,7 +145,7 @@ func TestAddWakesIdleWorkersImmediately(t *testing.T) {
 		defer startProcessor(t, proc)()
 
 		start := time.Now()
-		if err := proc.Add(autoscan.Scan{Folder: "arrived", Time: start.Add(-time.Second)}); err != nil {
+		if err := proc.Add(t.Context(), autoscan.Scan{Folder: "arrived", Time: start.Add(-time.Second)}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -209,7 +208,7 @@ func TestMissingAnchorPausesAllTargets(t *testing.T) {
 			Anchors: []string{anchor},
 			Targets: []Target{connectedTarget("first", first), connectedTarget("second", second)},
 		})
-		if err := proc.Add(autoscan.Scan{Folder: "queued", Time: time.Now().Add(-time.Minute)}); err != nil {
+		if err := proc.Add(t.Context(), autoscan.Scan{Folder: "queued", Time: time.Now().Add(-time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 		defer startProcessor(t, proc)()
@@ -239,7 +238,7 @@ func TestHungAnchorCheckPausesDeliveryUntilItFinishes(t *testing.T) {
 			Anchors: []string{anchor},
 			Targets: []Target{connectedTarget("first", first), connectedTarget("second", second)},
 		})
-		if err := proc.Add(autoscan.Scan{Folder: "queued", Time: time.Now().Add(-time.Minute)}); err != nil {
+		if err := proc.Add(t.Context(), autoscan.Scan{Folder: "queued", Time: time.Now().Add(-time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 		hung := hangAnchorCheck(proc)
@@ -287,7 +286,7 @@ func TestHungAnchorCheckDoesNotBlockShutdown(t *testing.T) {
 			Anchors: []string{filepath.Join(t.TempDir(), "mount.anchor")},
 			Targets: []Target{connectedTarget("plex", target)},
 		})
-		if err := proc.Add(autoscan.Scan{Folder: "queued", Time: time.Now().Add(-time.Minute)}); err != nil {
+		if err := proc.Add(t.Context(), autoscan.Scan{Folder: "queued", Time: time.Now().Add(-time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 		hangAnchorCheck(proc)
@@ -402,11 +401,7 @@ func testProcessorWithConfig(t *testing.T, cfg Config) *Processor {
 func processorWithDB(t *testing.T, db *sql.DB, cfg Config) *Processor {
 	t.Helper()
 	db.SetMaxOpenConns(1)
-	mg, err := migrate.New(db, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.DB, cfg.Migrator = db, mg
+	cfg.DB = db
 	proc, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)

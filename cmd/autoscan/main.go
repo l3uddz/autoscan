@@ -24,7 +24,6 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"github.com/l3uddz/autoscan"
-	"github.com/l3uddz/autoscan/migrate"
 	"github.com/l3uddz/autoscan/processor"
 	ast "github.com/l3uddz/autoscan/targets/autoscan"
 	"github.com/l3uddz/autoscan/targets/emby"
@@ -168,12 +167,6 @@ func run(version string) error {
 		}
 	}()
 
-	// migrator
-	mg, err := migrate.New(db, "migrations")
-	if err != nil {
-		return fmt.Errorf("initialise migrator: %w", err)
-	}
-
 	// processor
 	proc, err := processor.New(processor.Config{
 		Anchors:    c.Anchors,
@@ -181,7 +174,6 @@ func run(version string) error {
 		ScanDelay:  time.Duration(c.ScanDelay),
 		Targets:    targets,
 		DB:         db,
-		Migrator:   mg,
 	})
 	if err != nil {
 		return fmt.Errorf("initialise processor: %w", err)
@@ -198,7 +190,7 @@ func run(version string) error {
 	}
 
 	// Validate and build all triggers before starting any background workers.
-	watchers, err := newWatchers(c.Triggers.Inotify, proc.AddContext)
+	watchers, err := newWatchers(c.Triggers.Inotify, proc.Add)
 	if err != nil {
 		return err
 	}
@@ -260,11 +252,11 @@ func buildTargets(c config) ([]processor.Target, error) {
 
 // newWatchers creates an inotify trigger for each config in configs without
 // starting them, so startup failures do not leak watcher goroutines.
-func newWatchers(configs []inotify.Config, callback func(context.Context, ...autoscan.Scan) error) ([]*inotify.Trigger, error) {
+func newWatchers(configs []inotify.Config, callback autoscan.ProcessorFunc) ([]*inotify.Trigger, error) {
 	watchers := make([]*inotify.Trigger, 0, len(configs))
 	var errs []error
 	for i, t := range configs {
-		watcher, err := inotify.NewWithContext(t, callback)
+		watcher, err := inotify.New(t, callback)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("initialise inotify-%d: %w", i+1, err))
 			continue

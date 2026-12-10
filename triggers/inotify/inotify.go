@@ -62,7 +62,7 @@ type Trigger struct {
 	watcher  *fsnotify.Watcher
 	queue    *queue
 	log      zerolog.Logger
-	callback func(context.Context, ...autoscan.Scan) error
+	callback autoscan.ProcessorFunc
 	priority int
 
 	watchedMu       sync.Mutex
@@ -92,16 +92,9 @@ type Status struct {
 }
 
 // New returns a trigger that watches the paths of c and sends the scans to
-// callback. The caller starts it with Run.
+// callback with a context so datastore writes respect cancellation and the
+// shutdown flush budget. The caller starts it with Run.
 func New(c Config, callback autoscan.ProcessorFunc) (*Trigger, error) {
-	return NewWithContext(c, func(_ context.Context, scans ...autoscan.Scan) error {
-		return callback(scans...)
-	})
-}
-
-// NewWithContext returns a trigger like New whose callback receives a context
-// so datastore writes respect cancellation and the shutdown flush budget.
-func NewWithContext(c Config, callback func(context.Context, ...autoscan.Scan) error) (*Trigger, error) {
 	l := autoscan.GetLogger(c.Verbosity).With().
 		Str("trigger", "inotify").
 		Logger()
@@ -642,7 +635,7 @@ type pendingScan struct {
 // A queue holds filesystem paths until the processor accepts them.
 // Only the worker goroutine reads or writes scans.
 type queue struct {
-	callback func(context.Context, ...autoscan.Scan) error
+	callback autoscan.ProcessorFunc
 	log      zerolog.Logger
 	priority int
 	inputs   chan string
@@ -650,7 +643,7 @@ type queue struct {
 	scans    map[string]pendingScan
 }
 
-func newQueue(ctx context.Context, cb func(context.Context, ...autoscan.Scan) error, log zerolog.Logger, priority int) *queue {
+func newQueue(ctx context.Context, cb autoscan.ProcessorFunc, log zerolog.Logger, priority int) *queue {
 	q := &queue{
 		callback: cb,
 		log:      log,

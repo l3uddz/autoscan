@@ -373,7 +373,7 @@ func TestTriggerRunStopsOnCancel(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	trigger, err := New(Config{
 		Paths: []PathConfig{{Path: watched}, {Path: missing}},
-	}, func(...autoscan.Scan) error { return nil })
+	}, func(context.Context, ...autoscan.Scan) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestTriggerRunFlushesPendingScansWhenCreateWalkStalls(t *testing.T) {
 	trigger, err := New(Config{
 		Priority: 2,
 		Paths:    []PathConfig{{Path: root}},
-	}, func(scans ...autoscan.Scan) error {
+	}, func(_ context.Context, scans ...autoscan.Scan) error {
 		for _, s := range scans {
 			flushed <- s
 		}
@@ -688,7 +688,7 @@ func TestTriggerRunFlushesPendingScansOnCancel(t *testing.T) {
 	trigger, err := New(Config{
 		Priority: 2,
 		Paths:    []PathConfig{{Path: root}},
-	}, func(scans ...autoscan.Scan) error {
+	}, func(_ context.Context, scans ...autoscan.Scan) error {
 		for _, s := range scans {
 			flushed <- s
 		}

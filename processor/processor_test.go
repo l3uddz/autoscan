@@ -49,7 +49,7 @@ func TestProcessKeepsScanEnqueuedDuringDispatch(t *testing.T) {
 				proc := testProcessorWithConfig(t, Config{Targets: []Target{configured}, MinimumAge: minimumAge})
 				worker := &targetWorker{Target: configured}
 				first := autoscan.Scan{Folder: "/mnt/media/show", Priority: 5, Time: clock.Add(-time.Hour)}
-				if err := proc.Add(first); err != nil {
+				if err := proc.Add(t.Context(), first); err != nil {
 					t.Fatal(err)
 				}
 
@@ -58,7 +58,7 @@ func TestProcessKeepsScanEnqueuedDuringDispatch(t *testing.T) {
 					followUp.Time = clock
 				}
 				target.onScan = func(autoscan.Scan) error {
-					return proc.Add(followUp)
+					return proc.Add(t.Context(), followUp)
 				}
 				if _, _, err := proc.deliver(t.Context(), worker); err != nil {
 					t.Fatalf("first delivery: %v", err)
