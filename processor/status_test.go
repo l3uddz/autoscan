@@ -95,7 +95,7 @@ func TestStatusReadsWhileAnotherProcessWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := proc.store.queueStatus(t.Context()); err != nil {
+	if _, _, _, err := proc.store.queueStatus(t.Context()); err != nil {
 		t.Errorf("queueStatus returned %v while another process holds the write lock", err)
 	}
 }

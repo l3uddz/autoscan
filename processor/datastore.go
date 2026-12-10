@@ -56,13 +56,14 @@ const storedUTCSuffix = " +0000 UTC"
 // storeScanTimesInUTC rewrites the scan times that earlier releases stored
 // with the UTC offset of the local zone.
 func (store *datastore) storeScanTimesInUTC() error {
-	tx, err := store.db.Begin()
+	ctx := context.Background()
+	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.Query(`SELECT folder, time FROM scan WHERE time NOT LIKE ?`, "%"+storedUTCSuffix)
+	rows, err := tx.QueryContext(ctx, `SELECT folder, time FROM scan WHERE time NOT LIKE ?`, "%"+storedUTCSuffix)
 	if err != nil {
 		return err
 	}
@@ -86,7 +87,7 @@ func (store *datastore) storeScanTimesInUTC() error {
 	}
 
 	for _, scan := range scans {
-		if _, err := tx.Exec(`UPDATE scan SET time = ? WHERE folder = ?`, scan.Time.UTC(), scan.Folder); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE scan SET time = ? WHERE folder = ?`, scan.Time.UTC(), scan.Folder); err != nil {
 			return err
 		}
 	}

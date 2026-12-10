@@ -35,7 +35,7 @@ func (p *Processor) Status(ctx context.Context) Status {
 	// Compare the queue state with the time of its read, not with the time
 	// after the anchor wait.
 	now := time.Now()
-	targets, oldest, err := p.store.queueStatus(ctx)
+	targets, oldest, hasOldest, err := p.store.queueStatus(ctx)
 	if anchors != nil && anchors.wait(ctx) != nil {
 		status.Blockers = append(status.Blockers, "anchor_unavailable")
 	}
@@ -46,8 +46,8 @@ func (p *Processor) Status(ctx context.Context) Status {
 		status.Blockers = append(status.Blockers, "database_unavailable")
 		return status
 	}
-	if oldest != nil {
-		age := int64(max(0, now.Sub(*oldest)) / time.Second)
+	if hasOldest {
+		age := int64(max(0, now.Sub(oldest)) / time.Second)
 		status.OldestPendingAge = &age
 	}
 	var hasReadyTarget bool
@@ -93,33 +93,33 @@ func publicTargetError(message string) string {
 	return "target request failed"
 }
 
-func (store *datastore) queueStatus(ctx context.Context) ([]TargetStatus, *time.Time, error) {
+func (store *datastore) queueStatus(ctx context.Context) ([]TargetStatus, time.Time, bool, error) {
 	// A read-only transaction takes no write lock, so /status answers while
 	// another process writes.
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, nil, err
+		return nil, time.Time{}, false, err
 	}
 	defer tx.Rollback()
 
 	targets, err := targetStatuses(ctx, tx)
 	if err != nil {
-		return nil, nil, err
+		return nil, time.Time{}, false, err
 	}
-	oldest, err := oldestPendingScan(ctx, tx)
-	return targets, oldest, err
+	oldest, ok, err := oldestPendingScan(ctx, tx)
+	return targets, oldest, ok, err
 }
 
-func oldestPendingScan(ctx context.Context, tx *sql.Tx) (*time.Time, error) {
+func oldestPendingScan(ctx context.Context, tx *sql.Tx) (time.Time, bool, error) {
 	// The datastore stores scan times in UTC, so the text order is time order.
 	// The scan_time index gives the oldest row without a sort.
 	var oldest time.Time
 	err := tx.QueryRowContext(ctx, `SELECT time FROM scan ORDER BY time LIMIT 1`).Scan(&oldest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return time.Time{}, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return time.Time{}, false, err
 	}
-	return &oldest, nil
+	return oldest, true, nil
 }
