@@ -18,7 +18,7 @@ func TestDefaultConfigDirectoryUsesUserConfigDirWhenAvailable(t *testing.T) {
 		return configRoot, nil
 	})
 
-	dir := defaultConfigDirectory("autoscan", "config.yml")
+	dir := defaultConfigDirectory()
 	want := filepath.Join(configRoot, "autoscan")
 	if dir != want {
 		t.Fatalf("expected %s, got %s", want, dir)
@@ -45,7 +45,7 @@ func TestDefaultConfigDirectoryFallsBackWhenUserConfigDirUnavailable(t *testing.
 		return "", errors.New("missing home")
 	})
 
-	dir := defaultConfigDirectory("autoscan", "config.yml")
+	dir := defaultConfigDirectory()
 	if dir != expected {
 		t.Fatalf("expected fallback to binary dir %s, got %s", expected, dir)
 	}
@@ -63,7 +63,7 @@ func TestDefaultConfigDirectoryFallsBackWhenConfigDirCannotBeCreated(t *testing.
 		return tempFile, nil
 	})
 
-	dir := defaultConfigDirectory("autoscan", "config.yml")
+	dir := defaultConfigDirectory()
 	if dir != expected {
 		t.Fatalf("expected fallback to binary dir %s, got %s", expected, dir)
 	}

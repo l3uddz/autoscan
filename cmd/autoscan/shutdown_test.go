@@ -20,7 +20,7 @@ import (
 func TestShutdownFinishesOpenRequests(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		close(started)
 		<-release
 	})}
@@ -86,7 +86,7 @@ func TestShutdownStopsWaitingForProcessorAtDeadline(t *testing.T) {
 func TestShutdownStopsEveryServerWhileOneWaits(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{})
-	slow := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	slow := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		close(started)
 		<-release
 	})}

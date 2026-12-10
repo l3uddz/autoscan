@@ -16,7 +16,7 @@ import (
 
 func TestScanRefreshesLibraryPath(t *testing.T) {
 	var gotPath, gotQuery, gotToken string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotQuery = r.URL.Query().Get("path")
 		gotToken = r.Header.Get("X-Plex-Token")

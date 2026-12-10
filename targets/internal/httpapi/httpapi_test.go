@@ -241,7 +241,7 @@ func TestBodyTimeoutIsUnavailable(t *testing.T) {
 
 func TestSendBuildsRequest(t *testing.T) {
 	var got *http.Request
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		got = r
 	}))
 	defer srv.Close()
@@ -299,7 +299,7 @@ func TestFailedRequestLogRemovesSecrets(t *testing.T) {
 
 func TestRequestPathKeepsBaseURLPath(t *testing.T) {
 	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		got = r.URL.EscapedPath()
 	}))
 	defer srv.Close()
@@ -454,7 +454,7 @@ func TestCheckRedirectRefusesLaterDowngrade(t *testing.T) {
 
 func TestRedirectToOtherPortIsUnavailable(t *testing.T) {
 	var leaked string
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		leaked = r.Header.Get("X-Token")
 	}))
 	defer other.Close()
