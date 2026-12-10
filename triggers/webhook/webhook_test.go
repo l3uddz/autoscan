@@ -134,6 +134,41 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+func TestHandlerDetachesRequestCancellation(t *testing.T) {
+	parse := func(*http.Request) (Event, error) {
+		return Event{Type: "Download", Folders: []string{"/mnt/tv/Show"}}, nil
+	}
+
+	called := false
+	var callbackErr error
+	callback := func(ctx context.Context, _ ...autoscan.Scan) error {
+		called = true
+		callbackErr = ctx.Err()
+		return nil
+	}
+
+	handler, err := New(Config{}, parse, callback)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if !called {
+		t.Fatal("callback was not invoked for a canceled request")
+	}
+	if callbackErr != nil {
+		t.Errorf("callback context error = %v, want nil (detached from request cancellation)", callbackErr)
+	}
+	if rec.Code != http.StatusOK {
+		t.Errorf("Status = %d, want %d", rec.Code, http.StatusOK)
+	}
+}
+
 func TestHandlerVerbosity(t *testing.T) {
 	type Test struct {
 		Name      string
