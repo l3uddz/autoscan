@@ -17,6 +17,12 @@ func New(c Config, callback autoscan.ProcessorFunc) (http.Handler, error) {
 	return webhook.New(c, parse, callback)
 }
 
+type renamedEpisodeFile struct {
+	// use PreviousPath as the Series.Path might have changed.
+	PreviousPath string
+	RelativePath string
+}
+
 type sonarrEvent struct {
 	Type string `json:"eventType"`
 
@@ -28,11 +34,7 @@ type sonarrEvent struct {
 		Path string
 	} `json:"series"`
 
-	RenamedFiles []struct {
-		// use PreviousPath as the Series.Path might have changed.
-		PreviousPath string
-		RelativePath string
-	} `json:"renamedEpisodeFiles"`
+	RenamedFiles []renamedEpisodeFile `json:"renamedEpisodeFiles"`
 }
 
 func parse(r *http.Request) (webhook.Event, error) {
@@ -61,21 +63,31 @@ func parse(r *http.Request) (webhook.Event, error) {
 
 		event.Folders = []string{e.Series.Path}
 
-	// Scan the old and the new folder of each renamed file.
-	// The handler removes duplicate folders.
 	case strings.EqualFold(e.Type, "Rename"):
-		if e.Series.Path == "" {
-			return event, webhook.ErrMissingFields
+		folders, err := renameFolders(e.Series.Path, e.RenamedFiles)
+		if err != nil {
+			return event, err
 		}
-
-		for _, renamed := range e.RenamedFiles {
-			if folder := webhook.ParentFolder(renamed.PreviousPath); folder != "" {
-				event.Folders = append(event.Folders, folder)
-			}
-			event.Folders = append(event.Folders, webhook.FileFolder(e.Series.Path, renamed.RelativePath))
-		}
+		event.Folders = folders
 	}
 
 	// Other events, such as Test or Grab, have no folders to scan.
 	return event, nil
+}
+
+// renameFolders returns the old and new folder of each renamed file.
+// The handler removes duplicate folders.
+func renameFolders(seriesPath string, renamed []renamedEpisodeFile) ([]string, error) {
+	if seriesPath == "" {
+		return nil, webhook.ErrMissingFields
+	}
+
+	folders := make([]string, 0, len(renamed)*2)
+	for _, file := range renamed {
+		if folder := webhook.ParentFolder(file.PreviousPath); folder != "" {
+			folders = append(folders, folder)
+		}
+		folders = append(folders, webhook.FileFolder(seriesPath, file.RelativePath))
+	}
+	return folders, nil
 }

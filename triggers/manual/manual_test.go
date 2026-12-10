@@ -150,7 +150,7 @@ func TestHandler(t *testing.T) {
 			server := httptest.NewServer(handler)
 			defer server.Close()
 
-			req, err := http.NewRequest("POST", server.URL, nil)
+			req, err := http.NewRequest(http.MethodPost, server.URL, nil)
 			if err != nil {
 				t.Fatalf("Failed creating request: %v", err)
 			}
