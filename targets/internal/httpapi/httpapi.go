@@ -156,46 +156,53 @@ func parseBaseURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+type request struct {
+	method string
+	query  url.Values
+	elem   []string
+	in     any
+	out    any
+}
+
 // Send sends a request without a body and ignores the response body.
 // elem are the path elements after the base URL. If query is not nil, it
 // is the query of the request URL. ctx ends the request.
 func (c *Client) Send(ctx context.Context, method string, query url.Values, elem ...string) error {
-	return c.send(ctx, method, query, nil, nil, elem)
+	return c.send(ctx, request{method: method, query: query, elem: elem})
 }
 
 // PostJSON sends v as the JSON body of a POST request and ignores the
 // response body.
 func (c *Client) PostJSON(ctx context.Context, v any, elem ...string) error {
-	return c.send(ctx, http.MethodPost, nil, v, nil, elem)
+	return c.send(ctx, request{method: http.MethodPost, in: v, elem: elem})
 }
 
 // GetJSON sends a GET request and decodes the JSON response body into v.
 func (c *Client) GetJSON(ctx context.Context, v any, elem ...string) error {
-	return c.send(ctx, http.MethodGet, nil, nil, v, elem)
+	return c.send(ctx, request{method: http.MethodGet, out: v, elem: elem})
 }
 
-// send sends a request for the path elements elem after the base URL. If
-// in is not nil, it is the JSON body. If out is not nil, send decodes the
-// JSON response body into it. JoinPath returns a new URL, so Prepare can
-// change the request URL without changing the base URL.
-func (c *Client) send(ctx context.Context, method string, query url.Values, in any, out any, elem []string) error {
+// send sends a request described by r below the base URL. JoinPath returns
+// a new URL, so Prepare can change the request URL without changing the
+// base URL.
+func (c *Client) send(ctx context.Context, r request) error {
 	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
+	if r.in != nil {
+		b, err := json.Marshal(r.in)
 		if err != nil {
 			return fmt.Errorf("encoding request body: %w", err)
 		}
 		body = bytes.NewReader(b)
 	}
 
-	u := c.base.JoinPath(elem...)
-	u.RawQuery = query.Encode()
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	u := c.base.JoinPath(r.elem...)
+	u.RawQuery = r.query.Encode()
+	req, err := http.NewRequestWithContext(ctx, r.method, u.String(), body)
 	if err != nil {
 		return fmt.Errorf("creating request: %w", withoutURL(err))
 	}
 	req.Header.Set("Accept", "application/json")
-	if in != nil {
+	if r.in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
@@ -203,7 +210,7 @@ func (c *Client) send(ctx context.Context, method string, query url.Values, in a
 	if err != nil {
 		return err
 	}
-	if out == nil {
+	if r.out == nil {
 		// The server accepted the request, so a failed close does not fail it.
 		closeBody(res.Body)
 		return nil
@@ -211,7 +218,7 @@ func (c *Client) send(ctx context.Context, method string, query url.Values, in a
 	// decodeJSON drains valid responses to EOF through its size limit.
 	// On decode errors or overflow, close directly without draining further.
 	defer func() { _ = res.Body.Close() }()
-	return decodeJSON(res.Body, out)
+	return decodeJSON(res.Body, r.out)
 }
 
 func closeBody(body io.ReadCloser) {
