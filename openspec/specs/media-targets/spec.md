@@ -45,4 +45,4 @@ Each target SHALL implement its server's protocol: Plex (`>= 1.20`, `X-Plex-Toke
 
 #### Scenario: Jellyfin behind Basic-auth reverse proxy
 - **WHEN** a Jellyfin target URL contains `user:password@`
-- **THEN** requests send the Jellyfin token via the `ApiKey` query parameter while redacting `ApiKey` and userinfo from logs
+- **THEN** requests send the Jellyfin token via the `ApiKey` query parameter while redacting `ApiKey` and the userinfo password from logs

@@ -3,7 +3,7 @@
 ## 1. Core Types, Callbacks, and Dead Code Removal
 
 - [x] 1.1 Simplify `NewRewriter` in `autoscan.go` to compile rewrite patterns in a single loop without parallel-slice indexing, and verify `go test -race .` passes.
-- [x] 1.2 Update `autoscan.ProcessorFunc` to `func(context.Context, ...Scan) error`, fold `Processor.AddContext` into `Processor.Add`, remove unreachable `(*datastore).Upsert`, fold `inotify.NewWithContext` into `inotify.New`, keep `context.Background()` in `triggers/webhook/webhook.go` for `h.callback`, and update all callers and tests; verify `go test -race ./...` passes.
+- [x] 1.2 Update `autoscan.ProcessorFunc` to `func(context.Context, ...Scan) error`, fold `Processor.AddContext` into `Processor.Add`, remove unreachable `(*datastore).Upsert`, fold `inotify.NewWithContext` into `inotify.New`, pass `context.WithoutCancel(reqCtx)` in `triggers/webhook/webhook.go` for `h.callback`, and update all callers and tests; verify `go test -race ./...` passes.
 - [x] 1.3 Encapsulate `migrate.New(c.DB, "migrations")` inside `processor.New`, remove `Migrator` from `processor.Config`, remove `migrate` imports from `cmd/autoscan`, update `migrate/util.go` to use context-aware SQL calls (`noctx`), and update processor/cmd tests; verify `go test -race ./migrate/... ./processor/... ./cmd/autoscan/...` passes.
 
 ## 2. Processor and Target Cleanups

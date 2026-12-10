@@ -30,7 +30,7 @@ See `proposal.md` for motivation and scope (tracking issue `#121`). Autoscan is 
   - `revive` disables `exported` and `package-comments` rules so we do not add signature-restating docstrings solely to appease a linter while keeping `unused-parameter` and structural checks active.
 
 ### 2. Unify `autoscan.ProcessorFunc` with `context.Context` while keeping webhook behavior identical
-- **Decision:** Change `autoscan.ProcessorFunc` to `func(context.Context, ...Scan) error`, fold `Processor.AddContext` into `Processor.Add`, delete `(*datastore).Upsert`, and fold `inotify.NewWithContext` into `inotify.New`. In `triggers/webhook/webhook.go`, call `h.callback(context.Background(), scans...)` to preserve existing HTTP behavior.
+- **Decision:** Change `autoscan.ProcessorFunc` to `func(context.Context, ...Scan) error`, fold `Processor.AddContext` into `Processor.Add`, delete `(*datastore).Upsert`, and fold `inotify.NewWithContext` into `inotify.New`. In `triggers/webhook/webhook.go`, call `h.callback(context.WithoutCancel(reqCtx), scans...)` to preserve non-canceling HTTP behavior while retaining request context values and satisfying `contextcheck`.
 - **Alternatives considered:**
   - Keeping both `Add`/`AddContext` and `New`/`NewWithContext`: Rejected because `deadcode ./cmd/autoscan` fails on `inotify.New` and `datastore.Upsert`, and `autoscan` is distributed as a binary rather than a versioned Go library.
   - Passing `r.Context()` inside `triggers/webhook`: Deferred as an explicit behavior change—would abort SQLite upserts if a webhook client times out or disconnects mid-write.

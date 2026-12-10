@@ -13,7 +13,7 @@ Every webhook trigger SHALL parse its HTTP request into an `Event`, ignore `Test
 - **THEN** the handler logs receipt, does not invoke the processor callback, and responds with HTTP 200
 
 #### Scenario: Relative folder after rewrite rejected
-- **WHEN** a rewritten folder is neither a Unix absolute path (`/...`) nor an absolute Windows drive/UNC path (`C:\...`, `C:/...`, `\\server\share...`)
+- **WHEN** a rewritten folder does not start with `/`, `\\`, or a Windows drive letter followed by `\` or `/` (for example `tv/Show`, `C:TV\Show`, or `C:`)
 - **THEN** the handler responds with HTTP 400 and enqueues no scans from the request
 
 #### Scenario: Oversized JSON body rejected
@@ -52,5 +52,7 @@ Each `-arr` trigger SHALL parse its upstream event schema (`Sonarr`: `Download`,
 - **THEN** it queues `movie.folderPath` plus the parent of each `renamedMovieFiles[].previousPath`
 
 #### Scenario: Windows drive, UNC, and device volume paths preserved
-- **WHEN** an `-arr` or manual trigger receives a Windows path such as `C:\TV\Show\ep.mkv`, `\\server\share\dir\..\file.mkv`, or `\\?\UNC\server\share\file.mkv`
-- **THEN** cleaning and parent extraction keep the volume prefix and backslash separator style without allowing `..` to escape the volume root
+- **WHEN** `CleanFolder` cleans a Windows path such as `C:\TV\Show\..`, `\\server\share\dir\..`, or `\\?\UNC\server\share\dir\..`
+- **THEN** it keeps the volume prefix and separator style without allowing `..` to escape the volume root
+- **WHEN** `ParentFolder` extracts the parent of a Windows file path such as `C:\TV\Show\ep.mkv` or `\\?\C:\ep.mkv`
+- **THEN** it preserves the separator style and keeps drive and device volume roots intact

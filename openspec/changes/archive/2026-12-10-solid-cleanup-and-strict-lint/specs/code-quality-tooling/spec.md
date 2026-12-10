@@ -10,7 +10,7 @@ Local development and CI SHALL use the Go, `golangci-lint`, `deadcode`, and `gor
 - **THEN** CI runs `mise run vendor`, verifies `go.mod` and `go.sum` are unchanged, runs `mise run test`, and runs `mise run lint` before packaging
 
 ### Requirement: Formatting and Static Analysis Gate
-`mise run lint` SHALL verify `gofmt` formatting via `golangci-lint fmt --diff` and run `golangci-lint run` using `.golangci.yml` with the curated full practical linter suite, enforcing a maximum cognitive complexity of 10 (`gocognit`), cyclomatic complexity of 10 (`gocyclo`), and nesting depth of 5 (`nestif`) on production code without inline `//nolint` suppressions.
+`mise run lint` SHALL verify `gofmt` formatting via `golangci-lint fmt --diff` and run `golangci-lint run` using `.golangci.yml` with the curated full practical linter suite, enforcing a maximum cognitive complexity of 10 (`gocognit`), cyclomatic complexity of 10 (`gocyclo`), and nesting complexity score of 5 (`nestif`) on production code without inline `//nolint` suppressions.
 
 #### Scenario: Production function exceeds complexity threshold
 - **WHEN** a production Go function has cognitive complexity above 10, cyclomatic complexity above 10, or nesting complexity above 5
@@ -27,8 +27,8 @@ Local development and CI SHALL use the Go, `golangci-lint`, `deadcode`, and `gor
 ## ADDED Requirements
 
 ### Requirement: Whole-Program Dead Code Gate
-`mise run lint` SHALL run `deadcode ./cmd/autoscan` to verify that no production function in the module is unreachable from `main()`.
+`mise run lint` SHALL run `deadcode ./cmd/autoscan` to verify that no production function included in the active build configuration is unreachable from `main()`.
 
 #### Scenario: Function referenced only by tests fails dead-code check
-- **WHEN** a production function is called only from `_test.go` files and is unreachable from `./cmd/autoscan`
+- **WHEN** a production function compiled in the active build configuration is called only from `_test.go` files and is unreachable from `./cmd/autoscan`
 - **THEN** `deadcode ./cmd/autoscan` reports the unreachable function and fails `mise run lint`
