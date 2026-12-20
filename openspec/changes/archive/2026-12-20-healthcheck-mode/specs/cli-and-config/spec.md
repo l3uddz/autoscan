@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Health Check Mode
-With `--healthcheck`, the CLI SHALL send `GET /health` to each address that the server with the same configuration listens on, and exit with code 0 only if every address returns HTTP 200 within a total of 5 seconds. It SHALL use IPv4 loopback for an empty or wildcard host, and it SHALL NOT use a proxy or follow a redirect.
+With `--healthcheck`, the CLI SHALL send `GET /health` to each address that the server with the same configuration listens on, and exit with code 0 only if every address returns HTTP 200 within a total of 5 seconds. It SHALL use IPv4 loopback for an empty or wildcard host, and it SHALL NOT use a proxy or follow a redirect. It cannot find the port that the operating system selects for `port: 0`, so it exits with a non-zero code for that port.
 
 #### Scenario: Server answers
 - **WHEN** every listen address from `host` and `port` returns HTTP 200
