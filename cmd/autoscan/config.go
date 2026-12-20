@@ -42,6 +42,10 @@ func (a authConfig) incomplete() bool {
 
 var userConfigDirFunc = os.UserConfigDir
 
+// configFileName is the name of the config file in the default config
+// directory.
+const configFileName = "config.yml"
+
 // applyDefaultPaths sets each empty path to a file in the default config
 // directory. It resolves that directory only if a path is empty, because
 // defaultConfigDirectory can create a directory. A container that sets all
@@ -53,7 +57,7 @@ func applyDefaultPaths(config, database, logFile *string) {
 
 	dir := defaultConfigDirectory()
 	if *config == "" {
-		*config = filepath.Join(dir, "config.yml")
+		*config = filepath.Join(dir, configFileName)
 	}
 	if *database == "" {
 		*database = filepath.Join(dir, "autoscan.db")
@@ -63,10 +67,27 @@ func applyDefaultPaths(config, database, logFile *string) {
 	}
 }
 
+// defaultConfigDirectory returns the default config directory. It creates
+// the directory in the user config directory if autoscan uses that one.
 func defaultConfigDirectory() string {
+	return findConfigDirectory(func(dir string) bool {
+		// The directory holds the tokens in config.yml, so only the owner
+		// can read it. MkdirAll keeps the mode of an existing directory.
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			fmt.Fprintf(os.Stderr, "autoscan: failed ensuring config directory %s: %v\n", dir, err)
+			return false
+		}
+		return true
+	})
+}
+
+// findConfigDirectory returns the binary directory if it has a config file.
+// Otherwise it returns the autoscan directory in the user config directory,
+// or the binary directory if usable returns false for that directory.
+func findConfigDirectory(usable func(dir string) bool) string {
 	// binary path
 	bcd := getBinaryPath()
-	if _, err := os.Stat(filepath.Join(bcd, "config.yml")); err == nil {
+	if _, err := os.Stat(filepath.Join(bcd, configFileName)); err == nil {
 		// there is a config file in the binary path
 		// so use this directory as the default
 		return bcd
@@ -76,14 +97,9 @@ func defaultConfigDirectory() string {
 	ucd, err := userConfigDirFunc()
 	if err == nil && ucd != "" {
 		acd := filepath.Join(ucd, "autoscan")
-		// The directory holds the tokens in config.yml, so only the owner
-		// can read it. MkdirAll keeps the mode of an existing directory.
-		mkErr := os.MkdirAll(acd, 0o700)
-		if mkErr == nil {
+		if usable(acd) {
 			return acd
 		}
-
-		fmt.Fprintf(os.Stderr, "autoscan: failed ensuring config directory %s: %v\n", acd, mkErr)
 	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "autoscan: unable to determine user config directory: %v\n", err)
 	}
@@ -113,19 +129,43 @@ func loadConfig(path string) (config, error) {
 	}
 	defer file.Close()
 
-	c, err := decodeConfig(file)
-	if err != nil {
-		return config{}, fmt.Errorf("decode config: %w", err)
-	}
-	warnings, err := validateConfig(c)
+	c, warnings, err := parseConfig(file)
 	for _, warning := range warnings {
 		log.Warn().Msg(warning)
 	}
-	if err != nil {
-		return config{}, fmt.Errorf("check config: %w", err)
-	}
+	return c, err
+}
 
-	return c, nil
+// parseConfig decodes and checks the config in r. It returns the warnings of
+// the check also if the check fails.
+func parseConfig(r io.Reader) (c config, warnings []string, err error) {
+	c, err = decodeConfig(r)
+	if err != nil {
+		return config{}, nil, fmt.Errorf("decode config: %w", err)
+	}
+	warnings, err = validateConfig(c)
+	if err != nil {
+		return config{}, warnings, fmt.Errorf("check config: %w", err)
+	}
+	return c, warnings, nil
+}
+
+// errConfigNotReady means that the config file is missing or empty.
+var errConfigNotReady = errors.New("config is missing or empty")
+
+// openConfig opens the config file at path. It returns errConfigNotReady if
+// the file is missing or empty.
+func openConfig(path string) (*os.File, error) {
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, errConfigNotReady
+	case err != nil:
+		return nil, err
+	case info.Size() == 0:
+		return nil, errConfigNotReady
+	}
+	return os.Open(path)
 }
 
 // waitForConfig opens the config file at path. If the file is missing or
@@ -134,15 +174,12 @@ func loadConfig(path string) (config, error) {
 func waitForConfig(path string, interval time.Duration) (*os.File, error) {
 	waited := false
 	for {
-		info, err := os.Stat(path)
-		switch {
-		case err == nil && info.Size() > 0:
-			if waited {
+		file, err := openConfig(path)
+		if !errors.Is(err, errConfigNotReady) {
+			if err == nil && waited {
 				log.Info().Str("path", path).Msg("Found config")
 			}
-			return os.Open(path)
-		case err != nil && !errors.Is(err, fs.ErrNotExist):
-			return nil, err
+			return file, err
 		}
 
 		if !waited {
