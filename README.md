@@ -731,6 +731,44 @@ You must also mount each of these volumes in the container.
 If `/config/config.yml` is missing or empty, Autoscan waits for it and does not stop.
 You can start the container first and then create the file.
 
+#### Health check
+
+The image has no shell and no `curl`, so the `autoscan` binary has its own health check.
+`autoscan --healthcheck` sends `GET /health` to the Autoscan instance that uses the same configuration file, and then quits.
+The image does not set a `HEALTHCHECK`. To use one, add it to your Compose file:
+
+```yaml
+services:
+  autoscan:
+    image: l3uddz/autoscan
+    container_name: autoscan
+    user: 1000:1001
+    ports:
+      - 3030:3030
+    volumes:
+      - /opt/autoscan:/config
+      - /mnt/unionfs:/mnt/unionfs:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/autoscan", "--healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Each address that Autoscan listens on returns HTTP 200. The exit code is also 0 if the configuration file is missing or empty, because Autoscan then waits for the file. |
+| Not 0 | An address refuses the connection, does not answer within five seconds, or returns another status. The exit code is also not 0 if Autoscan cannot read the configuration file or if the file is not valid. |
+
+The check uses the `host` and `port` values of the configuration file, so you do not change it if you change the port.
+It cannot check `port: 0`, because the operating system then selects the port.
+It reads the file again each time. If you change `host` or `port`, restart Autoscan. Until then, the check uses the new values and fails.
+
+The check does not open the database or the log file, and it does not print values such as tokens from the configuration file.
+It does not test the targets. For their state, use [`GET /status`](#processor-status).
+
 ### Unraid
 
 This repository has an Unraid container template in [`unraid/autoscan.xml`](unraid/autoscan.xml).
