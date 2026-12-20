@@ -98,7 +98,8 @@ var (
 
 	// CLI
 	cli struct {
-		Version kong.VersionFlag `help:"Print version information and quit"`
+		Version     kong.VersionFlag `help:"Print version information and quit"`
+		Healthcheck bool             `help:"Check a running autoscan with GET /health and quit: exit code 0 means healthy"`
 
 		// An empty path means a file in the default config directory.
 		// applyDefaultPaths resolves it after parsing, so a set path never
@@ -127,6 +128,12 @@ func main() {
 		},
 	)
 
+	// The check runs before the logger, which opens the log file.
+	if cli.Healthcheck {
+		runHealthcheck()
+		return
+	}
+
 	applyDefaultPaths(&cli.Config, &cli.Database, &cli.Log)
 	log.Logger = newLogger(cli.Log, cli.Verbosity)
 
@@ -136,6 +143,19 @@ func main() {
 			Msg("Failed running autoscan")
 	}
 	log.Info().Msg("Stopped")
+}
+
+// runHealthcheck checks the server that uses the config path in cli. It
+// exits with code 1 if the server is not healthy.
+func runHealthcheck() {
+	path := cli.Config
+	if path == "" {
+		path = healthcheckConfigPath()
+	}
+	if err := healthcheck(context.Background(), path); err != nil {
+		fmt.Fprintf(os.Stderr, "autoscan: unhealthy: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 // run starts autoscan with the paths in cli and runs it until a stop
