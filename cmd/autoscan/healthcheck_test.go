@@ -106,6 +106,15 @@ func TestHealthcheckFindsListenAddress(t *testing.T) {
 	}
 }
 
+// The server accepts a service name as the port, but a test cannot listen on
+// port 80, so this test checks only the URL.
+func TestHealthURLResolvesServiceName(t *testing.T) {
+	got, err := healthURL(t.Context(), "[::1]:http")
+	if want := "http://[::1]:80/health"; err != nil || got != want {
+		t.Errorf("healthURL = %q, %v, want %q", got, err, want)
+	}
+}
+
 // Go never uses a proxy for a loopback address, so this test needs another
 // address of this machine.
 func TestHealthcheckIgnoresProxy(t *testing.T) {
@@ -193,6 +202,8 @@ func TestHealthcheckRejectsInvalidConfigWithoutItsValues(t *testing.T) {
 		"duration":       "scan-delay: " + secret + "\n",
 		"unknown key":    secret + ": 1\n",
 		"no host":        "host: []\n",
+		"host port":      "host: ['127.0.0.1:" + secret + "']\n",
+		"host name":      "host: ['" + secret + " x']\n",
 		"trigger name":   "triggers: {sonarr: [{name: /" + secret + "}]}\n",
 		"target URL":     "targets: {plex: [{url: 'ftp://user:" + secret + "@plex', token: " + secret + "}]}\n",
 		"webhook rule":   "triggers: {sonarr: [{name: sonarr, rewrite: [{from: '(" + secret + "'}]}]}\n",

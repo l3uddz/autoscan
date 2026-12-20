@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/l3uddz/autoscan/processor"
@@ -65,19 +66,13 @@ func checkComponents(c config) error {
 // probeHealth sends GET /health to the server that listens on listen and
 // returns an error unless it answers with HTTP 200.
 func probeHealth(ctx context.Context, listen string) error {
-	host, port, err := net.SplitHostPort(listen)
+	address, err := healthURL(ctx, listen)
 	if err != nil {
-		return err
+		return errInvalidConfig
 	}
-	// A wildcard address, also "::", accepts connections on IPv4 loopback.
-	if host == "" || net.ParseIP(host).IsUnspecified() {
-		host = "127.0.0.1"
-	}
-
-	address := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/health"}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
 	if err != nil {
-		return err
+		return errInvalidConfig
 	}
 
 	client := http.Client{
@@ -93,9 +88,29 @@ func probeHealth(ctx context.Context, listen string) error {
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s returned HTTP %d, want 200", address.String(), res.StatusCode)
+		return fmt.Errorf("GET %s returned HTTP %d, want 200", address, res.StatusCode)
 	}
 	return nil
+}
+
+// healthURL returns the URL of /health on the server that listens on listen.
+func healthURL(ctx context.Context, listen string) (string, error) {
+	host, service, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "", err
+	}
+	// The server also accepts a service name such as "http", but a URL does not.
+	port, err := net.DefaultResolver.LookupPort(ctx, "tcp", service)
+	if err != nil {
+		return "", err
+	}
+	// A wildcard address, also "::", accepts connections on IPv4 loopback.
+	if host == "" || net.ParseIP(host).IsUnspecified() {
+		host = "127.0.0.1"
+	}
+
+	address := url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(port)), Path: "/health"}
+	return address.String(), nil
 }
 
 // healthcheckConfigPath returns the config file that the server uses if
