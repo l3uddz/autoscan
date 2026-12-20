@@ -764,7 +764,7 @@ services:
 
 The check uses the `host` and `port` values of the configuration file, so you do not change it if you change the port.
 It cannot check `port: 0`, because the operating system then selects the port.
-It reads the file again each time. If you change `host` or `port`, restart Autoscan. Until then, the check uses the new values and fails.
+It reads the file again each time. If you change `host` or `port`, restart Autoscan. Until then, the check uses the new values and can fail. A successful check does not prove that Autoscan uses the new values.
 
 The check does not open the database or the log file, and it does not print values such as tokens from the configuration file.
 It does not test the targets. For their state, use [`GET /status`](#processor-status).
