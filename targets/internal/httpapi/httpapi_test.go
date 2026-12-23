@@ -211,6 +211,14 @@ func TestRedactText(t *testing.T) {
 		})
 	}
 
+	// A URL can contain a password that is not UTF-8.
+	latin1 := mustNew(t, Config{BaseURL: "http://user:secret%E9@silo"})
+	for _, text := range []string{"user:secret%E9@silo", "user:secret%e9@silo", "user:secret\xE9@silo", "user:secret\uFFFD@silo"} {
+		if got, want := latin1.RedactText(text, token), "user:xxxxx@silo"; got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", text, got, want)
+		}
+	}
+
 	direct := mustNew(t, Config{BaseURL: "http://silo"})
 	if got := direct.RedactText("Path does not exist", ""); got != "Path does not exist" {
 		t.Errorf("RedactText without credentials = %q, want the same text", got)

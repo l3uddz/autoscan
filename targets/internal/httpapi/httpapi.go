@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog"
 
@@ -320,17 +321,21 @@ func (c *Client) RedactText(text string, token string) string {
 // a space as "+".
 func secretPattern(secret string) *regexp.Regexp {
 	var pattern strings.Builder
-	for _, char := range secret {
+	for len(secret) > 0 {
+		// A byte that is not UTF-8 is one character with its own encoded form.
+		// In plain text, both JSON decoding and regexp read it as utf8.RuneError.
+		char, size := utf8.DecodeRuneInString(secret)
 		plain := regexp.QuoteMeta(string(char))
 		if char == ' ' {
 			plain = `[ +]`
 		}
 		// The encoded form comes first, because "%" also starts "%25".
 		pattern.WriteString("(?:(?i:")
-		for _, b := range []byte(string(char)) {
+		for _, b := range []byte(secret[:size]) {
 			fmt.Fprintf(&pattern, "%%%02x", b)
 		}
 		fmt.Fprintf(&pattern, ")|%s)", plain)
+		secret = secret[size:]
 	}
 	return regexp.MustCompile(pattern.String())
 }
