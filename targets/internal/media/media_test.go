@@ -84,6 +84,19 @@ func TestMatchingIgnoresEmptyPathsAndDeduplicatesNames(t *testing.T) {
 	}
 }
 
+func TestUniqueByIDKeepsLongestPath(t *testing.T) {
+	got := UniqueByID([]Library{
+		NewLibrary(3, "TV", "/mnt/tv"),
+		NewLibrary(1, "Media", "/mnt"),
+		NewLibrary(3, "TV", "/mnt/tv/anime"),
+		NewLibrary(3, "TV", "/mnt"),
+	})
+	want := []Library{NewLibrary(3, "TV", "/mnt/tv/anime"), NewLibrary(1, "Media", "/mnt")}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("UniqueByID = %v, want %v", got, want)
+	}
+}
+
 func TestSendUpdated(t *testing.T) {
 	var method, path, contentType string
 	var body map[string][]map[string]string

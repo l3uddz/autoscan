@@ -1,4 +1,5 @@
-// Package media holds code that the Plex, Emby, and Jellyfin targets share.
+// Package media holds code that the Plex, Emby, Jellyfin, and Silo targets
+// share.
 package media
 
 import (
@@ -14,7 +15,7 @@ import (
 	"github.com/l3uddz/autoscan/targets/internal/httpapi"
 )
 
-// Config is the configuration of a Plex, Emby, or Jellyfin target.
+// Config is the configuration of a Plex, Emby, Jellyfin, or Silo target.
 type Config struct {
 	URL       string             `yaml:"url"`
 	Token     string             `yaml:"token"`
@@ -35,7 +36,8 @@ func (c Config) Validate() error {
 }
 
 // A Library is one folder of a media server library.
-// ID is the Plex section ID. Emby and Jellyfin do not use it.
+// ID is the Plex section ID or the Silo library ID. Emby and Jellyfin do not
+// use it.
 type Library struct {
 	ID   int
 	Name string
@@ -93,6 +95,24 @@ func Names(libraries []Library) []string {
 	return names
 }
 
+// UniqueByID returns one Library for each ID in libraries, in order. If a
+// library has nested folders, it keeps the folder with the longest path.
+func UniqueByID(libraries []Library) []Library {
+	index := make(map[int]int, len(libraries))
+	unique := make([]Library, 0, len(libraries))
+	for _, lib := range libraries {
+		i, ok := index[lib.ID]
+		if !ok {
+			index[lib.ID] = len(unique)
+			unique = append(unique, lib)
+		} else if len(lib.Path) > len(unique[i].Path) {
+			unique[i] = lib
+		}
+	}
+
+	return unique
+}
+
 // SendUpdated reports a changed path to Emby or Jellyfin with
 // POST Library/Media/Updated below prefix, the path elements of the API
 // root. The request names no library.
@@ -111,14 +131,19 @@ func SendUpdated(ctx context.Context, c *httpapi.Client, prefix []string, path s
 	return c.PostJSON(ctx, payload, slices.Concat(prefix, []string{"Library", "Media", "Updated"})...)
 }
 
+// ErrFolderMissing means that the scan folder does not exist on the media
+// server and that the server has nothing else to scan for it.
+var ErrFolderMissing = errors.New("folder does not exist on the server")
+
 // An API is the client of one media server.
 type API interface {
 	Available(ctx context.Context) error
 	Libraries(ctx context.Context) ([]Library, error)
 
-	// Scan asks the server to scan folder, which is in libs. Plex scans each
-	// library. Emby and Jellyfin find the libraries from the path, so they
-	// send one request even for a folder in several libraries.
+	// Scan asks the server to scan folder, which is in libs. Plex and Silo
+	// scan each library. Emby and Jellyfin find the libraries from the path,
+	// so they send one request even for a folder in several libraries. Scan
+	// returns ErrFolderMissing to drop the scan of a deleted folder.
 	Scan(ctx context.Context, folder string, libs []Library) error
 }
 
@@ -131,7 +156,7 @@ func Logger(kind string, c Config, secretParams ...string) zerolog.Logger {
 		Logger()
 }
 
-// Target is the autoscan.Target for Plex, Emby, and Jellyfin.
+// Target is the autoscan.Target for Plex, Emby, Jellyfin, and Silo.
 type Target struct {
 	log       zerolog.Logger
 	rewrite   autoscan.Rewriter
@@ -159,7 +184,9 @@ func (t *Target) Available(ctx context.Context) error {
 }
 
 // Scan sends the rewritten scan folder to the media server. If the folder
-// is in no library, Scan sends nothing and returns autoscan.ErrNoLibrary.
+// is in no library, Scan sends nothing and returns autoscan.ErrNoLibrary. A
+// retry cannot scan a folder that the server no longer has, so Scan then logs
+// a warning and returns nil.
 func (t *Target) Scan(ctx context.Context, scan autoscan.Scan) error {
 	scanFolder := t.rewrite(scan.Folder)
 
@@ -178,7 +205,12 @@ func (t *Target) Scan(ctx context.Context, scan autoscan.Scan) error {
 
 	l.Trace().Msg("Sending scan request")
 
-	if err := t.api.Scan(ctx, scanFolder, libs); err != nil {
+	err = t.api.Scan(ctx, scanFolder, libs)
+	if errors.Is(err, ErrFolderMissing) {
+		l.Warn().Msg("Scan dropped, folder does not exist on the server")
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 

@@ -80,12 +80,7 @@ func (c apiClient) Libraries(ctx context.Context) ([]media.Library, error) {
 
 // Scan refreshes path in each unique library section of libs.
 func (c apiClient) Scan(ctx context.Context, path string, libs []media.Library) error {
-	seen := make(map[int]bool, len(libs))
-	for _, lib := range libs {
-		if seen[lib.ID] {
-			continue
-		}
-		seen[lib.ID] = true
+	for _, lib := range media.UniqueByID(libs) {
 		if err := c.refresh(ctx, path, lib.ID); err != nil {
 			return err
 		}
