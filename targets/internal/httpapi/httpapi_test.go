@@ -192,6 +192,21 @@ func TestResponseErrorKeepsBodyOutOfMessage(t *testing.T) {
 	}
 }
 
+func TestRedactText(t *testing.T) {
+	const text = "GET http://user:p%40ss%20word@silo/scan?token=to%2Bken failed for p@ss word and to+ken"
+
+	proxied := mustNew(t, Config{BaseURL: "http://user:p%40ss%20word@silo"})
+	want := "GET http://user:xxxxx@silo/scan?token=xxxxx failed for xxxxx and xxxxx"
+	if got := proxied.RedactText(text, "to+ken"); got != want {
+		t.Errorf("RedactText = %q, want %q", got, want)
+	}
+
+	direct := mustNew(t, Config{BaseURL: "http://silo"})
+	if got := direct.RedactText(text, ""); got != text {
+		t.Errorf("RedactText without credentials = %q, want the same text", got)
+	}
+}
+
 type closeRecorder struct {
 	io.Reader
 	closed bool

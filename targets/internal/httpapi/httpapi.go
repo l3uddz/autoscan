@@ -301,6 +301,25 @@ func RedactURL(raw string, secretParams ...string) string {
 	return u.Redacted()
 }
 
+// RedactText returns text from a response for an error or a log line. It
+// replaces token and the password of the base URL with "xxxxx", also in the
+// form that they have in a URL.
+func (c *Client) RedactText(text string, token string) string {
+	password, _ := c.base.User.Password()
+	for _, secret := range []string{token, password} {
+		// ReplaceAll inserts the new text between all characters if the old
+		// text is empty.
+		if secret == "" {
+			continue
+		}
+		inUserInfo := strings.TrimPrefix(url.UserPassword("", secret).String(), ":")
+		for _, form := range []string{secret, url.QueryEscape(secret), inUserInfo} {
+			text = strings.ReplaceAll(text, form, "xxxxx")
+		}
+	}
+	return text
+}
+
 // bodyError wraps an error from reading or decoding a response body.
 // A network error or truncated stream means that the target is unavailable.
 func bodyError(msg string, err error) error {

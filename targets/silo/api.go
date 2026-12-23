@@ -27,8 +27,9 @@ const tokenParam = "token"
 const missingPathDetail = "Path does not exist"
 
 type apiClient struct {
-	http *httpapi.Client
-	log  zerolog.Logger
+	http  *httpapi.Client
+	log   zerolog.Logger
+	token string
 }
 
 func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, error) {
@@ -50,7 +51,7 @@ func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, 
 		AuthMessage:  "invalid silo token",
 		SecretParams: []string{tokenParam},
 	})
-	return apiClient{http: client, log: log}, err
+	return apiClient{http: client, log: log, token: token}, err
 }
 
 // Available checks that the server accepts scan requests with the token.
@@ -60,7 +61,7 @@ func (c apiClient) Available(ctx context.Context) error {
 	}
 
 	if err := c.http.GetJSON(ctx, &resp, "api", "v2", "scan", "capabilities"); err != nil {
-		return fmt.Errorf("availability: %w", withDetail(err))
+		return fmt.Errorf("availability: %w", c.withDetail(err))
 	}
 	if resp.State != "available" {
 		return fmt.Errorf("availability: silo scanner state is %q: %w", resp.State, autoscan.ErrTargetUnavailable)
@@ -82,7 +83,7 @@ func (c apiClient) Libraries(ctx context.Context) ([]media.Library, error) {
 	}
 
 	if err := c.http.GetJSON(ctx, &resp, "api", "v2", "libraries"); err != nil {
-		return nil, fmt.Errorf("libraries: %w", withDetail(err))
+		return nil, fmt.Errorf("libraries: %w", c.withDetail(err))
 	}
 
 	libraries := make([]media.Library, 0)
@@ -154,7 +155,7 @@ func (c apiClient) startScan(ctx context.Context, path string, libraryID int) er
 	if status, detail := problem(err); status == http.StatusBadRequest && detail == missingPathDetail {
 		return fmt.Errorf("scan: %w", media.ErrFolderMissing)
 	}
-	return fmt.Errorf("scan: %w", withDetail(err))
+	return fmt.Errorf("scan: %w", c.withDetail(err))
 }
 
 // parentBelowRoot returns the parent of folder. It returns false if the
@@ -193,10 +194,12 @@ func problem(err error) (status int, detail string) {
 }
 
 // withDetail adds the detail of the problem document in err to err, because
-// Silo uses one status for several causes.
-func withDetail(err error) error {
+// Silo uses one status for several causes. A proxy can also send such a
+// document and repeat the request in it, so withDetail removes the
+// credentials.
+func (c apiClient) withDetail(err error) error {
 	if _, detail := problem(err); detail != "" {
-		return fmt.Errorf("%s: %w", detail, err)
+		return fmt.Errorf("%s: %w", c.http.RedactText(detail, c.token), err)
 	}
 	return err
 }
