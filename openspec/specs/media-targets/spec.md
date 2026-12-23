@@ -58,7 +58,7 @@ Each target SHALL implement its server's protocol: Plex (`>= 1.20`, `X-Plex-Toke
 - **THEN** the target sends the token in the `token` query parameter and redacts the token and the userinfo password from autoscan's logs
 
 ### Requirement: Silo Scan of a Missing Folder
-If Silo reports that the scan folder does not exist, the Silo target SHALL request one scan of the parent folder in the same library. If the parent folder is a library root or does not exist, the target SHALL drop the scan for that library. If no library has a folder to scan, the target SHALL log a warning and complete the delivery. For any other rejection, the target SHALL return an error that contains the reason that Silo gives.
+If Silo reports that the scan folder does not exist, the Silo target SHALL request one scan of the parent folder in the same library. If the parent folder is a library root or does not exist, the target SHALL request no other scan for that library. If no library has a folder to scan, the target SHALL return `autoscan.ErrFolderMissing`. For any other rejection, the target SHALL return an error that contains the reason that Silo gives, without the token and the password of the target URL.
 
 #### Scenario: Deleted season
 - **WHEN** Silo reports that `/mnt/tv/Show/Season 1` does not exist, `/mnt/tv/Show` exists, and `/mnt/tv` is the library root
@@ -66,8 +66,12 @@ If Silo reports that the scan folder does not exist, the Silo target SHALL reque
 
 #### Scenario: Deletion directly below a library root
 - **WHEN** Silo reports that `/mnt/tv/Show` does not exist and `/mnt/tv` is the library root
-- **THEN** the target requests no scan of `/mnt/tv`, logs a warning, and returns no error
+- **THEN** the target requests no scan of `/mnt/tv` and returns `autoscan.ErrFolderMissing`
 
 #### Scenario: Folder without read permission
 - **WHEN** Silo rejects a scan with HTTP 400 for a cause other than a missing path
 - **THEN** the target requests no scan of the parent folder and returns an error that does not wrap `autoscan.ErrTargetUnavailable`
+
+#### Scenario: Reason repeats a credential
+- **WHEN** the reason of a rejected request contains the token or the URL password, also in URL-encoded form
+- **THEN** the error contains `xxxxx` instead of the credential

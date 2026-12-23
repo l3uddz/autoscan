@@ -35,10 +35,10 @@ When `anchors` are configured, the processor SHALL require every anchor path to 
 - **THEN** at most one `os.Stat` probe runs at a time, delivery waits up to 10 seconds before treating anchors as unavailable, and shutdown is not blocked
 
 ### Requirement: Failure Backoff, Skip, and Set-Aside Rules
-A target worker SHALL retry failed connections or deliveries with exponential backoff (15s doubling up to 1h), skip a scan on `autoscan.ErrNoLibrary` without disconnecting or counting a rejection, and set aside a scan rejected 5 consecutive times by an available target (at most once between two successful deliveries, never for `autoscan.ErrTargetUnavailable`).
+A target worker SHALL retry failed connections or deliveries with exponential backoff (15s doubling up to 1h), skip a scan on `autoscan.ErrNoLibrary` or `autoscan.ErrFolderMissing` without disconnecting or counting a rejection, and set aside a scan rejected 5 consecutive times by an available target (at most once between two successful deliveries, never for `autoscan.ErrTargetUnavailable`).
 
 #### Scenario: Folder outside target libraries is skipped
-- **WHEN** `target.Scan` returns `autoscan.ErrNoLibrary`
+- **WHEN** `target.Scan` returns `autoscan.ErrNoLibrary` or `autoscan.ErrFolderMissing`
 - **THEN** the delivery is removed, `ScansSkipped` increments, the target client remains connected, and the target's `last_error` is preserved
 
 #### Scenario: Poison scan set aside after 5 rejections
