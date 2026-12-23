@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -302,22 +303,36 @@ func RedactURL(raw string, secretParams ...string) string {
 }
 
 // RedactText returns text from a response for an error or a log line. It
-// replaces token and the password of the base URL with "xxxxx", also in the
-// form that they have in a URL.
+// replaces token and the password of the base URL with "xxxxx", also if they
+// are percent-encoded.
 func (c *Client) RedactText(text string, token string) string {
 	password, _ := c.base.User.Password()
 	for _, secret := range []string{token, password} {
-		// ReplaceAll inserts the new text between all characters if the old
-		// text is empty.
-		if secret == "" {
-			continue
-		}
-		inUserInfo := strings.TrimPrefix(url.UserPassword("", secret).String(), ":")
-		for _, form := range []string{secret, url.QueryEscape(secret), inUserInfo} {
-			text = strings.ReplaceAll(text, form, "xxxxx")
+		if secret != "" {
+			text = secretPattern(secret).ReplaceAllString(text, "xxxxx")
 		}
 	}
 	return text
+}
+
+// secretPattern matches secret in plain text and in a URL. A URL can encode
+// any character, with upper-case or lower-case digits, and a query can encode
+// a space as "+".
+func secretPattern(secret string) *regexp.Regexp {
+	var pattern strings.Builder
+	for _, char := range secret {
+		plain := regexp.QuoteMeta(string(char))
+		if char == ' ' {
+			plain = `[ +]`
+		}
+		// The encoded form comes first, because "%" also starts "%25".
+		pattern.WriteString("(?:(?i:")
+		for _, b := range []byte(string(char)) {
+			fmt.Fprintf(&pattern, "%%%02x", b)
+		}
+		fmt.Fprintf(&pattern, ")|%s)", plain)
+	}
+	return regexp.MustCompile(pattern.String())
 }
 
 // bodyError wraps an error from reading or decoding a response body.

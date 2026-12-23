@@ -193,16 +193,26 @@ func TestResponseErrorKeepsBodyOutOfMessage(t *testing.T) {
 }
 
 func TestRedactText(t *testing.T) {
-	const text = "GET http://user:p%40ss%20word@silo/scan?token=to%2Bken failed for p@ss word and to+ken"
+	const token, password = "to+k.en", "p@ss/wö rd%"
+	proxied := mustNew(t, Config{BaseURL: "http://" + url.UserPassword("user", password).String() + "@silo"})
 
-	proxied := mustNew(t, Config{BaseURL: "http://user:p%40ss%20word@silo"})
-	want := "GET http://user:xxxxx@silo/scan?token=xxxxx failed for xxxxx and xxxxx"
-	if got := proxied.RedactText(text, "to+ken"); got != want {
-		t.Errorf("RedactText = %q, want %q", got, want)
+	for name, tc := range map[string]struct{ text, want string }{
+		"Plain":             {"token to+k.en, password p@ss/wö rd%", "token xxxxx, password xxxxx"},
+		"Query":             {"?token=to%2Bk.en&p=p%40ss%2Fw%C3%B6+rd%25", "?token=xxxxx&p=xxxxx"},
+		"User info":         {"http://user:p%40ss%2Fw%C3%B6%20rd%25@silo", "http://user:xxxxx@silo"},
+		"Lower-case digits": {"?token=to%2bk.en&p=p%40ss%2fw%c3%b6%20rd%25", "?token=xxxxx&p=xxxxx"},
+		"Encoded letters":   {"?token=%74o%2Bk%2een", "?token=xxxxx"},
+		"Other text":        {"Path does not exist: /mnt/to+kxen", "Path does not exist: /mnt/to+kxen"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := proxied.RedactText(tc.text, token); got != tc.want {
+				t.Errorf("RedactText = %q, want %q", got, tc.want)
+			}
+		})
 	}
 
 	direct := mustNew(t, Config{BaseURL: "http://silo"})
-	if got := direct.RedactText(text, ""); got != text {
+	if got := direct.RedactText("Path does not exist", ""); got != "Path does not exist" {
 		t.Errorf("RedactText without credentials = %q, want the same text", got)
 	}
 }
