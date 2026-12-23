@@ -100,12 +100,12 @@ func (c apiClient) Libraries(ctx context.Context) ([]media.Library, error) {
 }
 
 // Scan scans folder in each library of libs. It returns
-// media.ErrFolderMissing if no library had anything to scan.
+// autoscan.ErrFolderMissing if no library had anything to scan.
 func (c apiClient) Scan(ctx context.Context, folder string, libs []media.Library) error {
-	result := media.ErrFolderMissing
+	result := fmt.Errorf("%s: %w", folder, autoscan.ErrFolderMissing)
 	for _, lib := range media.UniqueByID(libs) {
 		err := c.scanLibrary(ctx, folder, lib)
-		if err != nil && !errors.Is(err, media.ErrFolderMissing) {
+		if err != nil && !errors.Is(err, autoscan.ErrFolderMissing) {
 			return err
 		}
 		if err == nil {
@@ -122,7 +122,7 @@ func (c apiClient) Scan(ctx context.Context, folder string, libs []media.Library
 // next library scan of the server then finds the deletion.
 func (c apiClient) scanLibrary(ctx context.Context, folder string, lib media.Library) error {
 	err := c.startScan(ctx, folder, lib.ID)
-	if !errors.Is(err, media.ErrFolderMissing) {
+	if !errors.Is(err, autoscan.ErrFolderMissing) {
 		return err
 	}
 
@@ -138,7 +138,7 @@ func (c apiClient) scanLibrary(ctx context.Context, folder string, lib media.Lib
 }
 
 // startScan asks Silo to scan path in the library with libraryID. It returns
-// media.ErrFolderMissing if path does not exist.
+// autoscan.ErrFolderMissing if path does not exist.
 func (c apiClient) startScan(ctx context.Context, path string, libraryID int) error {
 	payload := struct {
 		LibraryID string `json:"library_id"`
@@ -153,7 +153,7 @@ func (c apiClient) startScan(ctx context.Context, path string, libraryID int) er
 		return nil
 	}
 	if status, detail := problem(err); status == http.StatusBadRequest && detail == missingPathDetail {
-		return fmt.Errorf("scan: %w", media.ErrFolderMissing)
+		return fmt.Errorf("scan: %w", autoscan.ErrFolderMissing)
 	}
 	return fmt.Errorf("scan: %w", c.withDetail(err))
 }

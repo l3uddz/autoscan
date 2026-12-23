@@ -408,7 +408,7 @@ _Do not forget the `s`, `m`, or `h` suffix. Without a suffix, the time unit is n
 At the interval that `scan-stats` sets, Autoscan prints this information:
 
 - Scans processed: scans that no target needs any more, after each target received or skipped them
-- Scans skipped: deliveries that a target skipped, because the folder is in no library of that target
+- Scans skipped: deliveries that a target skipped, because the folder is in no library of that target or no longer exists there
 - Scans remaining
 
 ### Processor status
@@ -592,7 +592,7 @@ Silo cannot scan a folder that no longer exists, such as a deleted season.
 Autoscan then scans the parent folder instead, so that Silo finds the deletion.
 If the parent folder is the root folder of a library, as for a deleted movie or show, Autoscan does not scan it, because one deletion would start a full library scan.
 If the parent folder does not exist either, Silo has nothing to scan.
-In both cases, Autoscan logs a warning and removes the scan, and Silo finds the deletion in its next library scan.
+In both cases, Autoscan skips the scan like a scan of a folder in no library, and Silo finds the deletion in its next library scan.
 A folder also looks deleted if the storage of the Silo server is not mounted. To hold scans while a mount is missing, use [anchor files](#anchor-files).
 
 ### Autoscan
