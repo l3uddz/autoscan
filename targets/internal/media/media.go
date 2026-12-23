@@ -131,10 +131,6 @@ func SendUpdated(ctx context.Context, c *httpapi.Client, prefix []string, path s
 	return c.PostJSON(ctx, payload, slices.Concat(prefix, []string{"Library", "Media", "Updated"})...)
 }
 
-// ErrFolderMissing means that the scan folder does not exist on the media
-// server and that the server has nothing else to scan for it.
-var ErrFolderMissing = errors.New("folder does not exist on the server")
-
 // An API is the client of one media server.
 type API interface {
 	Available(ctx context.Context) error
@@ -143,7 +139,7 @@ type API interface {
 	// Scan asks the server to scan folder, which is in libs. Plex and Silo
 	// scan each library. Emby and Jellyfin find the libraries from the path,
 	// so they send one request even for a folder in several libraries. Scan
-	// returns ErrFolderMissing to drop the scan of a deleted folder.
+	// returns autoscan.ErrFolderMissing to skip a deleted folder.
 	Scan(ctx context.Context, folder string, libs []Library) error
 }
 
@@ -184,9 +180,7 @@ func (t *Target) Available(ctx context.Context) error {
 }
 
 // Scan sends the rewritten scan folder to the media server. If the folder
-// is in no library, Scan sends nothing and returns autoscan.ErrNoLibrary. A
-// retry cannot scan a folder that the server no longer has, so Scan then logs
-// a warning and returns nil.
+// is in no library, Scan sends nothing and returns autoscan.ErrNoLibrary.
 func (t *Target) Scan(ctx context.Context, scan autoscan.Scan) error {
 	scanFolder := t.rewrite(scan.Folder)
 
@@ -205,12 +199,7 @@ func (t *Target) Scan(ctx context.Context, scan autoscan.Scan) error {
 
 	l.Trace().Msg("Sending scan request")
 
-	err = t.api.Scan(ctx, scanFolder, libs)
-	if errors.Is(err, ErrFolderMissing) {
-		l.Warn().Msg("Scan dropped, folder does not exist on the server")
-		return nil
-	}
-	if err != nil {
+	if err := t.api.Scan(ctx, scanFolder, libs); err != nil {
 		return err
 	}
 

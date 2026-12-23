@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -226,8 +227,11 @@ func TestScan(t *testing.T) {
 			}
 
 			err = target.Scan(t.Context(), autoscan.Scan{Folder: tc.folder})
-			if tc.wantErr == "" && err != nil {
-				t.Errorf("Scan returned %v", err)
+			if tc.wantErr == "" {
+				// The processor skips a scan that started nothing.
+				if skipped := errors.Is(err, autoscan.ErrFolderMissing); skipped != (len(tc.want) == 0) || err != nil && !skipped {
+					t.Errorf("Scan returned %v, want ErrFolderMissing only if no scan starts", err)
+				}
 			}
 			if tc.wantErr != "" {
 				// The processor sets a scan aside only if the target is available.
@@ -265,22 +269,6 @@ func TestScanReportsFolderInNoEnabledLibrary(t *testing.T) {
 	}
 }
 
-func TestDroppedScanIsNotLoggedAsSent(t *testing.T) {
-	out := captureLog(t)
-	silo := &fakeSilo{libraries: []fakeLibrary{{ID: 1, Name: "Movies", Paths: []string{"/mnt/movies"}, Enabled: true}}}
-	target, err := New(t.Context(), Config{URL: silo.start(t), Token: testToken})
-	if err != nil {
-		t.Fatalf("New returned %v", err)
-	}
-
-	if err := target.Scan(t.Context(), autoscan.Scan{Folder: "/mnt/movies/Film"}); err != nil {
-		t.Fatalf("Scan returned %v", err)
-	}
-	if !strings.Contains(out.String(), "Scan dropped") || strings.Contains(out.String(), "Scan moved to target") {
-		t.Errorf("log = %s, want only a line for the dropped scan", out)
-	}
-}
-
 func TestAvailable(t *testing.T) {
 	for state, want := range map[string]error{
 		"available":      nil,
@@ -313,12 +301,16 @@ func TestBasicAuthProxy(t *testing.T) {
 	silo := &fakeSilo{
 		libraries: []fakeLibrary{{ID: 1, Name: "TV", Paths: []string{"/mnt/tv"}, Enabled: true}},
 		folders:   []string{"/mnt/tv/Show"},
-		denied:    []string{"/mnt/tv/Private"},
 	}
 	handler := silo.handler()
+	var blocked atomic.Bool
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, password, _ := r.BasicAuth(); user != "user" || password != "secret" {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/scan") && blocked.Load() {
+			writeProblem(w, http.StatusForbidden, "blocked", "blocked "+r.URL.RequestURI()+" for user:secret")
 			return
 		}
 		handler.ServeHTTP(w, r)
@@ -334,9 +326,11 @@ func TestBasicAuthProxy(t *testing.T) {
 		t.Errorf("Scan returned %v", err)
 	}
 
-	err = target.Scan(t.Context(), autoscan.Scan{Folder: "/mnt/tv/Private"})
-	if err == nil {
-		t.Fatal("Scan returned nil for a rejected request")
+	// The proxy repeats the request and its credentials in the reason.
+	blocked.Store(true)
+	err = target.Scan(t.Context(), autoscan.Scan{Folder: "/mnt/tv/Show"})
+	if err == nil || !strings.Contains(err.Error(), "blocked /api/v2/scan?token=xxxxx") {
+		t.Fatalf("Scan returned %v, want the redacted reason of the proxy", err)
 	}
 	if !strings.Contains(out.String(), "Request failed") || !strings.Contains(out.String(), "user:xxxxx@") {
 		t.Fatalf("log = %s, want a redacted line for the failed request", out)

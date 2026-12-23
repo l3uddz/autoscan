@@ -114,7 +114,7 @@ func (p *Processor) deliverScan(ctx context.Context, target *targetWorker, retry
 }
 
 func (p *Processor) handleScanError(ctx context.Context, target *targetWorker, scan queuedScan, retryDelay time.Duration, err error) (time.Duration, bool, error) {
-	if errors.Is(err, autoscan.ErrNoLibrary) {
+	if errors.Is(err, autoscan.ErrNoLibrary) || errors.Is(err, autoscan.ErrFolderMissing) {
 		delay, skipErr := p.skipScan(ctx, target, scan, err)
 		return delay, false, skipErr
 	}
@@ -132,8 +132,8 @@ func (p *Processor) handleScanError(ctx context.Context, target *targetWorker, s
 	return delay, false, retryErr
 }
 
-// skipScan removes the delivery of a scan whose folder is in no library of
-// the target. The target answered, so its client stays connected, and the
+// skipScan removes the delivery of a scan that the target has no folder for:
+// reason is autoscan.ErrNoLibrary or autoscan.ErrFolderMissing. The target answered, so its client stays connected, and the
 // skip does not count as a rejection. A scan that no target needs any more
 // counts as processed, as it does after a delivery. If a newer event for
 // the folder arrived during the delivery, the delivery stays for the new
@@ -148,7 +148,7 @@ func (p *Processor) skipScan(ctx context.Context, target *targetWorker, scan que
 	}
 	p.processed.Add(result.scans)
 	p.skipped.Add(1)
-	log.Warn().Err(reason).Str("target", target.ID).Msg("Scan skipped, folder is in no target library")
+	log.Warn().Err(reason).Str("target", target.ID).Msg("Scan skipped, target has no folder to scan")
 	return p.scanDelay, nil
 }
 

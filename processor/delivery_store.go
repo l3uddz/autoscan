@@ -132,8 +132,8 @@ func (store *datastore) completeDelivery(ctx context.Context, target string, sca
 }
 
 // dropDelivery removes the delivery of scan to target when the target did
-// not receive it: the target kept rejecting it, or the folder is in no
-// library of the target. It ends the retry delay and keeps the last error.
+// not receive it: the target kept rejecting it, or the target has no
+// folder to scan. It ends the retry delay and keeps the last error.
 func (store *datastore) dropDelivery(ctx context.Context, target string, scan queuedScan) (deliveryResult, error) {
 	return store.removeDelivery(ctx, target, scan, sqlResetRetry)
 }

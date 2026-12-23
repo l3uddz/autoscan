@@ -14,8 +14,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog"
 
@@ -299,6 +301,43 @@ func RedactURL(raw string, secretParams ...string) string {
 	}
 
 	return u.Redacted()
+}
+
+// RedactText returns text from a response for an error or a log line. It
+// replaces token and the password of the base URL with "xxxxx", also if they
+// are percent-encoded.
+func (c *Client) RedactText(text string, token string) string {
+	password, _ := c.base.User.Password()
+	for _, secret := range []string{token, password} {
+		if secret != "" {
+			text = secretPattern(secret).ReplaceAllString(text, "xxxxx")
+		}
+	}
+	return text
+}
+
+// secretPattern matches secret in plain text and in a URL. A URL can encode
+// any character, with upper-case or lower-case digits, and a query can encode
+// a space as "+".
+func secretPattern(secret string) *regexp.Regexp {
+	var pattern strings.Builder
+	for len(secret) > 0 {
+		// A byte that is not UTF-8 is one character with its own encoded form.
+		// In plain text, both JSON decoding and regexp read it as utf8.RuneError.
+		char, size := utf8.DecodeRuneInString(secret)
+		plain := regexp.QuoteMeta(string(char))
+		if char == ' ' {
+			plain = `[ +]`
+		}
+		// The encoded form comes first, because "%" also starts "%25".
+		pattern.WriteString("(?:(?i:")
+		for _, b := range []byte(secret[:size]) {
+			fmt.Fprintf(&pattern, "%%%02x", b)
+		}
+		fmt.Fprintf(&pattern, ")|%s)", plain)
+		secret = secret[size:]
+	}
+	return regexp.MustCompile(pattern.String())
 }
 
 // bodyError wraps an error from reading or decoding a response body.

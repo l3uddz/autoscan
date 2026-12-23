@@ -41,6 +41,11 @@ var ErrTargetUnavailable = errors.New("target unavailable")
 // scan.
 var ErrNoLibrary = errors.New("folder is in no library of the target")
 
+// ErrFolderMissing means that the scan folder no longer exists on the target
+// and that the target has nothing else to scan for it. The processor treats
+// it like ErrNoLibrary, because a retry cannot help.
+var ErrFolderMissing = errors.New("folder does not exist on the target")
+
 type Rewrite struct {
 	From string `yaml:"from"`
 	To   string `yaml:"to"`
