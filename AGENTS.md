@@ -27,7 +27,7 @@ start a library scan for the folder.
 | `autoscan.go` | Core types: `Scan`, `ProcessorFunc`, `Target`, `ErrTargetUnavailable`, rewriters, filters |
 | `cmd/autoscan/` | CLI entry point, configuration, HTTP router, trigger and target wiring |
 | `triggers/<name>/` | One package for each trigger (Sonarr, Radarr, Readarr, Lidarr, manual, inotify) |
-| `targets/<name>/` | One package for each target (Plex, Emby, Jellyfin, autoscan) |
+| `targets/<name>/` | One package for each target (Plex, Emby, Jellyfin, Silo, autoscan) |
 | `processor/` | Scan queue and SQLite datastore |
 | `processor/migrations/` | Embedded SQL migrations for the datastore |
 | `migrate/` | Migration runner |
@@ -222,7 +222,7 @@ Use the Conventional Commits format for every commit subject:
   `docs` is documentation only.
 - The scope is required and lowercase. It names the affected area with one
   word, for example `processor`, `migrate`, `cmd`, `config`, `targets`,
-  `plex`, `emby`, `jellyfin`, `triggers`, `sonarr`, `radarr`, `lidarr`,
+  `plex`, `emby`, `jellyfin`, `silo`, `triggers`, `sonarr`, `radarr`, `lidarr`,
   `readarr`, `manual`, `inotify`, `webhook`, `docker`, `unraid`, `build`,
   `release`, `tooling`, `readme`, or `agents`. Use `targets` or `triggers`
   for a change to several packages in that directory. Some older commits

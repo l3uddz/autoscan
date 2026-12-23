@@ -14,8 +14,8 @@ Thus, turn the `Empty trash automatically after every scan` setting in Plex back
 Autoscan also adds these features to [Plex Autoscan](https://github.com/l3uddz/plex_autoscan):
 
 - Autoscan supports Plex music libraries.
-- Autoscan supports Emby and Jellyfin.
-- Autoscan can send _scans_ to multiple Plex, Emby, and Jellyfin servers.
+- Autoscan supports Emby, Jellyfin, and Silo.
+- Autoscan can send _scans_ to multiple Plex, Emby, Jellyfin, and Silo servers.
 
 ## Installing autoscan
 
@@ -458,7 +458,7 @@ Autoscan sets aside at most one scan between two successful scans.
 If the next scan also fails, Autoscan keeps it and retries the target as usual.
 Each new event for a folder queues a scan for all configured targets.
 
-Plex, Emby, and Jellyfin targets read the library list of the server when they connect.
+Plex, Emby, Jellyfin, and Silo targets read the library list of the server when they connect.
 If a scan folder is in no library, the target reads the list again, so it finds a library that you added later.
 The target reads the list at most once a minute.
 A folder that is still in no library after a new read does not cause another read for one hour.
@@ -486,6 +486,7 @@ Autoscan supports these targets:
 - Plex
 - Emby
 - Jellyfin
+- Silo
 - Autoscan
 
 ### Plex
@@ -557,6 +558,42 @@ targets:
   If the URL contains `user:password@` for a reverse proxy with Basic authentication, autoscan uses the `Authorization` header for the proxy. In that case, autoscan sends the token in the `ApiKey` query parameter. Autoscan removes the token and the password from its logs. \
   If your proxy logs request URLs, configure it to remove the `ApiKey` parameter from its access log. Otherwise, the access log contains the token. To keep the token out of URLs, use a URL without `user:password@`, such as a direct internal Jellyfin URL.
 - Rewrite. Jellyfin can run in a Docker container instead of on the host OS. Autoscan can also run in a Docker container. In both cases, you must rewrite the paths. For more information, read the [rewriting section](#rewriting-paths).
+
+### Silo
+
+Autoscan uses the API of [Silo](https://github.com/Silo-Server/silo-server) itself.
+Thus, you do not need the Jellyfin compatibility server of Silo.
+
+You can set up one or more Silo targets in the configuration:
+
+```yaml
+targets:
+  silo:
+    - url: https://silo.domain.tld # URL of your Silo server
+      token: sa_XXXX # Silo admin API key
+      rewrite:
+        - from: /mnt/unionfs/Media/ # local file system
+          to: /data/ # path accessible by the Silo docker container (if applicable)
+```
+
+- URL. The URL can point to the Docker container directly, to localhost, or to a reverse proxy in front of Silo.
+  Use the address of the Silo web interface, not the address of the Jellyfin compatibility server.
+- Token. Autoscan needs an admin API key of Silo. To create one, open the Silo web interface, go to Settings > API Keys, and add a key. The key starts with `sa_`. \
+  Autoscan sends the key in the `Authorization: Bearer <token>` header. \
+  If the URL contains `user:password@` for a reverse proxy with Basic authentication, autoscan uses the `Authorization` header for the proxy. In that case, autoscan sends the key in the `token` query parameter. Autoscan removes the key and the password from its logs. \
+  If your proxy logs request URLs, configure it to remove the `token` parameter from its access log. Otherwise, the access log contains the key. To keep the key out of URLs, use a URL without `user:password@`, such as a direct internal Silo URL.
+- Rewrite. Silo can run in a Docker container instead of on the host OS. Autoscan can also run in a Docker container. In both cases, you must rewrite the paths. For more information, read the [rewriting section](#rewriting-paths).
+
+If a folder is in several Silo libraries, Autoscan scans it in each of them.
+Autoscan leaves out the libraries that are disabled in Silo.
+If the scan folder is the root folder of a library, Silo scans the full library.
+
+Silo cannot scan a folder that no longer exists, such as a deleted season.
+Autoscan then scans the parent folder instead, so that Silo finds the deletion.
+If the parent folder is the root folder of a library, as for a deleted movie or show, Autoscan does not scan it, because one deletion would start a full library scan.
+If the parent folder does not exist either, Silo has nothing to scan.
+In both cases, Autoscan logs a warning and removes the scan, and Silo finds the deletion in its next library scan.
+A folder also looks deleted if the storage of the Silo server is not mounted. To hold scans while a mount is missing, use [anchor files](#anchor-files).
 
 ### Autoscan
 

@@ -172,6 +172,26 @@ func TestResponseErrorClassifies(t *testing.T) {
 	}
 }
 
+func TestResponseErrorKeepsBodyOutOfMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte("error detail"))
+	}))
+	defer srv.Close()
+
+	err := newTestClient(t, srv.URL).Send(t.Context(), http.MethodGet, nil)
+	var respErr *ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("Send returned %v, want a ResponseError", err)
+	}
+	if respErr.StatusCode != http.StatusBadRequest || string(respErr.Body) != "error detail" {
+		t.Errorf("Got status %d and body %q, want 400 and the response body", respErr.StatusCode, respErr.Body)
+	}
+	if err.Error() != "400 Bad Request" {
+		t.Errorf("Error() = %q, want only the status", err)
+	}
+}
+
 type closeRecorder struct {
 	io.Reader
 	closed bool

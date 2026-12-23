@@ -312,17 +312,40 @@ func bodyError(msg string, err error) error {
 	return fmt.Errorf("%s: %w", msg, err)
 }
 
+// A ResponseError is the error for a response whose status is not 2xx.
+// Its message omits Body, because a body can contain credentials.
+type ResponseError struct {
+	StatusCode int
+
+	// Body is the start of the response body, up to maxDrainBytes.
+	Body []byte
+
+	err error
+}
+
+func (e *ResponseError) Error() string { return e.err.Error() }
+
+func (e *ResponseError) Unwrap() error { return e.err }
+
 // responseError returns nil for a 2xx response. For any other status, it
-// drains and closes the response body and returns an error. authMessage
-// describes a 401 status. 404, 408, 429, and 5xx errors other than 501 mean
-// that the target is unavailable.
+// reads and closes the response body and returns a *ResponseError.
 func responseError(res *http.Response, authMessage string) error {
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
 		return nil
 	}
 
-	closeBody(res.Body)
+	// The status describes the failure, so a body that fails to read is no
+	// further error.
+	body, _ := io.ReadAll(io.LimitReader(res.Body, maxDrainBytes))
+	_ = res.Body.Close()
 
+	return &ResponseError{StatusCode: res.StatusCode, Body: body, err: statusError(res, authMessage)}
+}
+
+// statusError returns the error for the status of res. authMessage describes
+// a 401 status. 404, 408, 429, and 5xx errors other than 501 mean that the
+// target is unavailable.
+func statusError(res *http.Response, authMessage string) error {
 	switch {
 	case res.StatusCode == http.StatusUnauthorized:
 		return fmt.Errorf("%s: %s", authMessage, res.Status)

@@ -286,3 +286,44 @@ func TestNewTargetsRejectsInvalidConfiguration(t *testing.T) {
 		t.Errorf("newTargets returned %v, want an error for plex-2", err)
 	}
 }
+
+func TestBuildTargetsIncludesSilo(t *testing.T) {
+	const configYAML = `targets:
+  silo:
+    - url: http://silo:8080
+      token: sa_one
+    - url: %s
+      token: sa_two
+      verbosity: loud
+      rewrite:
+        - from: /mnt/unionfs/Media/
+          to: /data/
+`
+	c, warnings, err := parseConfig(strings.NewReader(fmt.Sprintf(configYAML, "http://silo-2:8080")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "silo-2: verbosity") {
+		t.Errorf("warnings = %q, want one for the verbosity of silo-2", warnings)
+	}
+
+	targets, err := buildTargets(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := make([]string, 0, len(targets))
+	for _, target := range targets {
+		labels = append(labels, target.StatusLabel)
+	}
+	if want := []string{"silo-1", "silo-2"}; !slices.Equal(labels, want) {
+		t.Errorf("target labels = %q, want %q", labels, want)
+	}
+
+	c, _, err = parseConfig(strings.NewReader(fmt.Sprintf(configYAML, "silo-2:8080")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildTargets(c); err == nil || !strings.Contains(err.Error(), "silo-2") {
+		t.Errorf("buildTargets returned %v, want an error for silo-2", err)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/l3uddz/autoscan/targets/emby"
 	"github.com/l3uddz/autoscan/targets/jellyfin"
 	"github.com/l3uddz/autoscan/targets/plex"
+	"github.com/l3uddz/autoscan/targets/silo"
 	"github.com/l3uddz/autoscan/triggers/inotify"
 	"github.com/l3uddz/autoscan/triggers/webhook"
 )
@@ -381,6 +382,7 @@ func verbosityWarnings(c config) []string {
 	options = collectVerbosity(options, "plex", c.Targets.Plex, func(t plex.Config) string { return t.Verbosity })
 	options = collectVerbosity(options, "emby", c.Targets.Emby, func(t emby.Config) string { return t.Verbosity })
 	options = collectVerbosity(options, "jellyfin", c.Targets.Jellyfin, func(t jellyfin.Config) string { return t.Verbosity })
+	options = collectVerbosity(options, "silo", c.Targets.Silo, func(t silo.Config) string { return t.Verbosity })
 
 	var warnings []string
 	for _, o := range options {
