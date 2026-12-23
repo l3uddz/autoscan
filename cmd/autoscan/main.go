@@ -29,6 +29,7 @@ import (
 	"github.com/l3uddz/autoscan/targets/emby"
 	"github.com/l3uddz/autoscan/targets/jellyfin"
 	"github.com/l3uddz/autoscan/targets/plex"
+	"github.com/l3uddz/autoscan/targets/silo"
 	"github.com/l3uddz/autoscan/triggers/inotify"
 	"github.com/l3uddz/autoscan/triggers/lidarr"
 	"github.com/l3uddz/autoscan/triggers/manual"
@@ -68,6 +69,7 @@ type config struct {
 		Emby     []emby.Config     `yaml:"emby"`
 		Jellyfin []jellyfin.Config `yaml:"jellyfin"`
 		Plex     []plex.Config     `yaml:"plex"`
+		Silo     []silo.Config     `yaml:"silo"`
 	} `yaml:"targets"`
 }
 
@@ -279,10 +281,11 @@ func buildTargets(c config) ([]processor.Target, error) {
 	plexTargets, plexErr := newTargets("plex", c.Targets.Plex, plex.New)
 	embyTargets, embyErr := newTargets("emby", c.Targets.Emby, emby.New)
 	jellyfinTargets, jellyfinErr := newTargets("jellyfin", c.Targets.Jellyfin, jellyfin.New)
-	if err := errors.Join(autoscanErr, plexErr, embyErr, jellyfinErr); err != nil {
+	siloTargets, siloErr := newTargets("silo", c.Targets.Silo, silo.New)
+	if err := errors.Join(autoscanErr, plexErr, embyErr, jellyfinErr, siloErr); err != nil {
 		return nil, fmt.Errorf("check targets: %w", err)
 	}
-	return slices.Concat(autoscanTargets, plexTargets, embyTargets, jellyfinTargets), nil
+	return slices.Concat(autoscanTargets, plexTargets, embyTargets, jellyfinTargets, siloTargets), nil
 }
 
 // newWatchers creates an inotify trigger for each config in configs without
@@ -449,6 +452,7 @@ func logConfigured(c config) {
 		Int("plex", len(c.Targets.Plex)).
 		Int("emby", len(c.Targets.Emby)).
 		Int("jellyfin", len(c.Targets.Jellyfin)).
+		Int("silo", len(c.Targets.Silo)).
 		Msg("Configured targets")
 }
 
