@@ -176,6 +176,11 @@ func TestHandler(t *testing.T) {
 			},
 		},
 		{
+			"Rejects a bare drive instead of scanning its root",
+			Given{Config: standardConfig, Fixture: "testdata/download-drive-relative.json"},
+			Expected{StatusCode: http.StatusBadRequest},
+		},
+		{
 			"Rejects a download without a relative file path",
 			Given{Config: standardConfig, Fixture: "testdata/download-no-file.json"},
 			Expected{StatusCode: http.StatusBadRequest},

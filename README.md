@@ -229,6 +229,8 @@ For a `Rename` event, Autoscan also scans the folder that each renamed file was 
 
 If Sonarr, Radarr, Readarr, or Lidarr runs on Windows, it sends paths such as `C:\TV\Show`.
 Autoscan finds the folders in these paths and keeps their separators.
+For example, a series folder of `\\nas/TV` and a relative file of `Season 1/episode.mkv` give `\\nas/TV/Season 1`.
+A bare drive such as `C:` stays relative and needs a rewrite to an absolute path.
 Write the `from` pattern of a rewrite rule for the same path form, for example `'^C:\\TV\\'` for `C:\TV\`.
 
 If you select a different event in Sonarr, Radarr, Readarr, or Lidarr, for example `On Grab`, Autoscan accepts the webhook and does not start a scan.

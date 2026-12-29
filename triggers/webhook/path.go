@@ -150,13 +150,17 @@ func FileFolder(base string, relative string) string {
 		return path.Dir(path.Join(base, relative))
 	}
 
-	separator := "/"
-	if strings.Contains(base, `\`) {
-		separator = `\`
-	}
 	relative = strings.TrimLeft(relative, `/\`)
-	if relative == "" {
+	if !strings.ContainsAny(relative, `/\`) {
 		return CleanFolder(base)
+	}
+
+	separator := "/"
+	if i := strings.LastIndexAny(base, `/\`); i != -1 {
+		separator = string(base[i])
+	} else if len(base) == 2 {
+		// A separator after a bare drive would turn C:Show into C:/Show.
+		separator = ""
 	}
 	return ParentFolder(strings.TrimRight(base, `/\`) + separator + relative)
 }
