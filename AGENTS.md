@@ -124,10 +124,13 @@ A lint failure fails the `build` job.
   after the maintainer agrees.
 
 `mise run mutation` runs Gremlins on changed Go lines since the merge base
-with `origin/master`. Fetch the base first and stage new files so Git sees
-them. Set `BASE=<ref>` to compare with a different revision. PR builds use
-the exact base commit from the event. Push and release builds skip this step.
+with `origin/master`. Fetch the base first. Set `BASE=<ref>` to compare
+with a different revision. PR builds use the exact base commit from the
+event. Push and release builds skip this step.
 
+- The launcher ignores global Git settings and `GIT_EXTERNAL_DIFF` in diff
+  mode. If `diff.external` is still set, it stops because a driver can hide
+  changed lines. Disable the driver or run `mise run mutation:full`.
 - Both mutation tasks enable every mutator and run tests in short mode.
   A surviving or uncovered mutant fails the check. Add a test for the
   behavior it changes. For a mutation that cannot be observed in the test

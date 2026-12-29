@@ -21,8 +21,7 @@ run = "go test ./... -cover -v -race ${GO_PACKAGES:-}"
 
 [tasks.mutation]
 description = "Mutation test Go lines changed since the merge base with BASE (default origin/master)"
-# An external diff driver can hide every changed line from Gremlins.
-env = { GOFLAGS = "-short", GIT_CONFIG_GLOBAL = "/dev/null" }
+env = { GOFLAGS = "-short" }
 run = '.github/scripts/mutation.sh --diff "${BASE:-origin/master}"'
 
 [tasks."mutation:full"]

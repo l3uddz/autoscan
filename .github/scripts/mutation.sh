@@ -4,8 +4,17 @@
 # the help text. An upgrade then adds the new mutations with no other change.
 set -euo pipefail
 
-# Gremlins parses the output of git diff. An external driver can hide changes.
-unset GIT_EXTERNAL_DIFF
+# Gremlins parses git diff without --no-ext-diff. A driver can hide the whole patch.
+for arg in "$@"; do
+  [[ $arg == --diff || $arg == --diff=* || $arg == -D* ]] || continue
+  unset GIT_EXTERNAL_DIFF
+  export GIT_CONFIG_GLOBAL=/dev/null
+  if git config --get diff.external >/dev/null; then
+    echo "Gremlins needs a standard Git patch. Disable diff.external or run 'mise run mutation:full'." >&2
+    exit 1
+  fi
+  break
+done
 
 mutators=()
 while read -r flag; do
