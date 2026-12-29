@@ -308,18 +308,26 @@ func RedactURL(raw string, secretParams ...string) string {
 // are percent-encoded.
 func (c *Client) RedactText(text string, token string) string {
 	password, _ := c.base.User.Password()
+	var patterns []string
 	for _, secret := range []string{token, password} {
 		if secret != "" {
-			text = secretPattern(secret).ReplaceAllString(text, "xxxxx")
+			patterns = append(patterns, secretPattern(secret))
 		}
 	}
-	return text
+	if len(patterns) == 0 {
+		return text
+	}
+	// A shorter credential can be part of a longer one. Mask the longest
+	// match in the original text before any replacement can split it.
+	secrets := regexp.MustCompile(strings.Join(patterns, "|"))
+	secrets.Longest()
+	return secrets.ReplaceAllString(text, "xxxxx")
 }
 
 // secretPattern matches secret in plain text and in a URL. A URL can encode
 // any character, with upper-case or lower-case digits, and a query can encode
 // a space as "+".
-func secretPattern(secret string) *regexp.Regexp {
+func secretPattern(secret string) string {
 	var pattern strings.Builder
 	for secret != "" {
 		// A byte that is not UTF-8 is one character with its own encoded form.
@@ -337,7 +345,7 @@ func secretPattern(secret string) *regexp.Regexp {
 		fmt.Fprintf(&pattern, ")|%s)", plain)
 		secret = secret[size:]
 	}
-	return regexp.MustCompile(pattern.String())
+	return pattern.String()
 }
 
 // bodyError wraps an error from reading or decoding a response body.
