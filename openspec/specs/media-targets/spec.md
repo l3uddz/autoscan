@@ -75,3 +75,7 @@ If Silo reports that the scan folder does not exist, the Silo target SHALL reque
 #### Scenario: Reason repeats a credential
 - **WHEN** the reason of a rejected request contains the token or the URL password, also in URL-encoded form
 - **THEN** the error contains `xxxxx` instead of the credential
+
+#### Scenario: One credential contains the other
+- **WHEN** a Silo rejection repeats the proxy password and the token, and one contains the other
+- **THEN** the error replaces each entire credential with `xxxxx` without leaving a prefix or suffix
