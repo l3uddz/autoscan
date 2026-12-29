@@ -170,7 +170,7 @@ func parentBelowRoot(folder string, lib media.Library) (string, bool) {
 	separator := lib.Path[len(lib.Path)-1:]
 	relative = strings.Trim(relative, separator)
 	i := strings.LastIndex(relative, separator)
-	if i < 0 {
+	if i == -1 {
 		return "", false
 	}
 	return lib.Path + strings.TrimRight(relative[:i], separator), true

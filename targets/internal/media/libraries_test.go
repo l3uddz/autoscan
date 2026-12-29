@@ -73,8 +73,14 @@ func TestLibraryListReloadsForUnmatchedFolderOncePerInterval(t *testing.T) {
 			t.Fatalf("Loads = %d, want 2: the folder caused a second reload within the interval", server.loads)
 		}
 
+		server.libraries = append(server.libraries, NewLibrary(2, "Movies", "/mnt/movies"))
 		time.Sleep(time.Second)
-		matchNames(t, list, "/mnt/movies/Film")
+		if got := matchNames(t, list, "/mnt/movies/Film"); !reflect.DeepEqual(got, []string{"Movies"}) {
+			t.Errorf("Matching after expiry = %v, want [Movies]", got)
+		}
+		if len(list.unmatched) != 0 {
+			t.Errorf("Expired folders still cached: %v", list.unmatched)
+		}
 		if server.loads != 3 {
 			t.Errorf("Loads = %d, want 3: the folder caused no reload after the interval", server.loads)
 		}

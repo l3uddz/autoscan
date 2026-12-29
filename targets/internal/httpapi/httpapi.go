@@ -321,7 +321,7 @@ func (c *Client) RedactText(text string, token string) string {
 // a space as "+".
 func secretPattern(secret string) *regexp.Regexp {
 	var pattern strings.Builder
-	for len(secret) > 0 {
+	for secret != "" {
 		// A byte that is not UTF-8 is one character with its own encoded form.
 		// In plain text, both JSON decoding and regexp read it as utf8.RuneError.
 		char, size := utf8.DecodeRuneInString(secret)

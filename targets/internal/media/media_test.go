@@ -24,7 +24,7 @@ func TestNewLibraryAddsTrailingSlash(t *testing.T) {
 }
 
 func TestNewLibraryKeepsWindowsSeparator(t *testing.T) {
-	for path, want := range map[string]string{`C:\TV`: `C:\TV\`, `\\server\tv\`: `\\server\tv\`, "C:/TV": "C:/TV/"} {
+	for path, want := range map[string]string{`C:\TV`: `C:\TV\`, `\\server\tv\`: `\\server\tv\`, "C:/TV": "C:/TV/", `C:\TV/Shows`: `C:\TV/Shows/`} {
 		if got := NewLibrary(1, "TV", path).Path; got != want {
 			t.Errorf("NewLibrary path %q = %q, want %q", path, got, want)
 		}
@@ -71,6 +71,7 @@ func TestMatchingIgnoresEmptyPathsAndDeduplicatesNames(t *testing.T) {
 		NewLibrary(2, "Root", "/"),
 		NewLibrary(3, "TV", "/mnt/tv"),
 		NewLibrary(3, "TV", "/mnt/tv/anime"),
+		NewLibrary(4, "Anime", "/mnt/tv/anime"),
 	}
 
 	if got := Names(matching(libraries, "")); len(got) != 0 {
@@ -79,7 +80,7 @@ func TestMatchingIgnoresEmptyPathsAndDeduplicatesNames(t *testing.T) {
 	if got := Names(matching([]Library{NewLibrary(1, "Empty", "")}, "/mnt/movies/Film")); len(got) != 0 {
 		t.Errorf("Matching empty library path = %v, want none", got)
 	}
-	if got, want := Names(matching(libraries, "/mnt/tv/anime/Show")), []string{"Root", "TV"}; !reflect.DeepEqual(got, want) {
+	if got, want := Names(matching(libraries, "/mnt/tv/anime/Show")), []string{"Root", "TV", "Anime"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Matching = %v, want %v", got, want)
 	}
 }
@@ -90,6 +91,7 @@ func TestUniqueByIDKeepsLongestPath(t *testing.T) {
 		NewLibrary(1, "Media", "/mnt"),
 		NewLibrary(3, "TV", "/mnt/tv/anime"),
 		NewLibrary(3, "TV", "/mnt"),
+		NewLibrary(3, "TV", "/mnt/tv/films"),
 	})
 	want := []Library{NewLibrary(3, "TV", "/mnt/tv/anime"), NewLibrary(1, "Media", "/mnt")}
 	if !reflect.DeepEqual(got, want) {

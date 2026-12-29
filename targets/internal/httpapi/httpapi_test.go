@@ -129,6 +129,7 @@ func TestResponseErrorClassifies(t *testing.T) {
 	var testCases = []Test{
 		{http.StatusOK, false},
 		{http.StatusNoContent, false},
+		{http.StatusMultipleChoices, false},
 		{http.StatusUnauthorized, false},
 		{http.StatusForbidden, false},
 		{http.StatusNotFound, true},
@@ -254,8 +255,8 @@ func newTestClient(t *testing.T, url string) *Client {
 }
 
 func TestNewUsesTargetTimeout(t *testing.T) {
-	if got := mustNew(t, Config{BaseURL: "http://example.invalid"}).client.Timeout; got != timeout {
-		t.Fatalf("HTTP client timeout = %v, want %v", got, timeout)
+	if got := mustNew(t, Config{BaseURL: "http://example.invalid"}).client.Timeout; got != 30*time.Second {
+		t.Fatalf("HTTP client timeout = %v, want 30s", got)
 	}
 }
 
@@ -316,6 +317,9 @@ func TestSendBuildsRequest(t *testing.T) {
 	}
 	if h := got.Header.Get("X-Token"); h != "token" {
 		t.Errorf("X-Token header = %q, want token", h)
+	}
+	if h := got.Header.Get("Content-Type"); h != "" || got.ContentLength != 0 {
+		t.Errorf("Bodyless request has Content-Type %q and length %d", h, got.ContentLength)
 	}
 	if h := got.Header.Get("Accept"); h != "application/json" {
 		t.Errorf("Accept header = %q, want application/json", h)
@@ -478,6 +482,7 @@ func TestCheckRedirect(t *testing.T) {
 		{"Host in other case", "http://Plex.invalid:32400/old", "http://plex.invalid:32400/new", http.MethodGet, false},
 		{"Default port left out", "http://plex.invalid:80/old", "http://plex.invalid/new", http.MethodGet, false},
 		{"Other host", "http://plex.invalid/", "http://other.invalid/", http.MethodGet, true},
+		{"Non-default HTTPS port", "https://plex.invalid/", "https://plex.invalid:8443/", http.MethodGet, true},
 		{"Other port", "http://plex.invalid:32400/", "http://plex.invalid:8080/", http.MethodGet, true},
 		{"Downgrade to http", "https://plex.invalid/", "http://plex.invalid/", http.MethodGet, true},
 		{"Other method", "http://plex.invalid/old", "http://plex.invalid/new", http.MethodPost, true},
@@ -716,5 +721,43 @@ func TestGetJSONStopsReadingAtResponseLimit(t *testing.T) {
 				t.Errorf("read %d bytes after overflow, want at most %d", body.read, maxResponseBytes+1)
 			}
 		})
+	}
+}
+
+func TestCheckToken(t *testing.T) {
+	for _, tc := range []struct {
+		token string
+		valid bool
+	}{
+		{"a b", true},
+		{"a\tb", false},
+		{"a\x7fb", false},
+		{`a"b`, false},
+	} {
+		if err := CheckToken(tc.token); (err == nil) != tc.valid {
+			t.Errorf("CheckToken(%q) = %v, want valid=%v", tc.token, err, tc.valid)
+		}
+	}
+}
+
+func TestPostJSONReturnsEncodingFailure(t *testing.T) {
+	c := mustNew(t, Config{BaseURL: "http://example.invalid"})
+	c.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("sent a request after JSON encoding failed")
+	})
+	var encodingErr *json.UnsupportedTypeError
+	if err := c.PostJSON(t.Context(), make(chan int)); !errors.As(err, &encodingErr) {
+		t.Errorf("PostJSON = %v, want the JSON encoding error", err)
+	}
+}
+
+func TestRedirectLimit(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "http://plex.invalid/", nil)
+	var via []*http.Request
+	for range 10 {
+		via = append(via, req)
+	}
+	if err := checkRedirect(req, via); err == nil {
+		t.Error("Followed a redirect after the tenth request")
 	}
 }

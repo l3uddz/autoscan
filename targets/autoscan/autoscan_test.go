@@ -65,3 +65,34 @@ func TestConfigValidate(t *testing.T) {
 		t.Error("Validate() = nil for an invalid rewrite")
 	}
 }
+
+func TestAvailableOnlySendsCompleteCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		user, pass string
+		auth       bool
+	}{
+		{"client", "secret", true},
+		{"client", "", false},
+		{"", "secret", false},
+	} {
+		var received atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			received.Store(true)
+			user, pass, ok := r.BasicAuth()
+			if ok != tc.auth || ok && (user != tc.user || pass != tc.pass) {
+				t.Errorf("Basic Auth present = %v, want %v with the configured credentials", ok, tc.auth)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		target, err := New(t.Context(), Config{URL: srv.URL, User: tc.user, Pass: tc.pass})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Available(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if !received.Load() {
+			t.Error("missing availability request")
+		}
+	}
+}

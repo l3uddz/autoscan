@@ -33,3 +33,20 @@ func TestNewDoesNotLogURLPassword(t *testing.T) {
 		t.Errorf("log output contains the URL password: %s", out)
 	}
 }
+
+func TestAvailableRejectsInvalidToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/emby/System/Info" || r.Header.Get("X-Emby-Token") != "expired" {
+			t.Errorf("Unexpected availability request to %q", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	client, err := newAPIClient(srv.URL, "expired", zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Available(t.Context()); err == nil || !strings.Contains(err.Error(), "invalid emby token") {
+		t.Errorf("Available returned %v, want an authentication error", err)
+	}
+}
