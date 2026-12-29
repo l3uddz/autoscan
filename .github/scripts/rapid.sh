@@ -17,7 +17,13 @@ go test -count=1 -json -run '^TestRapid' ./... |
       map(select(.Package)) | group_by(.Package)[] |
       .[0].Package as $pkg |
       [.[] | select(.Action == "run") | .Test] as $tests |
-      [.[] | select((.Output // "") | contains("[rapid] OK, passed \($checks) tests ")) | .Test] as $ran |
+      # A Go test can run several checks. Validate each completion before
+      # using the test name to detect missing properties.
+      [.[] | select(.Output) | .Test as $test |
+       .Output | capture("\\[rapid\\] OK, passed (?<count>[0-9]+) tests ") |
+       if .count == $checks then $test
+       else error("\($pkg) \($test) completed \(.count) cases, expected \($checks)")
+       end] as $ran |
       if ($tests | length) == 0 then error("\($pkg) has no TestRapid properties")
       elif any(.[]; .Action == "skip") then error("\($pkg) skipped a Rapid property")
       elif ($tests - $ran | length) > 0 then error("\($pkg) incomplete properties: \($tests - $ran)")
