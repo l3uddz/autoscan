@@ -435,6 +435,7 @@ func TestFileFolder(t *testing.T) {
 		{`C:\TV\Show\`, "", `C:\TV\Show`},
 		{`C:\`, `Show\episode.mkv`, `C:\Show`},
 		{"C:", "episode.mkv", "C:"},
+		{"C:", "./episode.mkv", "C:."},
 		{"C:", `Season 1\episode.mkv`, "C:Season 1"},
 		{"C:TV", "Show/episode.mkv", "C:TV/Show"},
 		{`\\nas/TV`, "Season 1/episode.mkv", `\\nas/TV/Season 1`},
