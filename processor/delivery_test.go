@@ -144,6 +144,16 @@ func TestAddWakesIdleWorkersImmediately(t *testing.T) {
 		})
 		defer startProcessor(t, proc)()
 
+		wake := proc.waitChannel()
+		if err := proc.Add(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-wake:
+			t.Fatal("An empty batch woke the workers")
+		default:
+		}
+
 		start := time.Now()
 		if err := proc.Add(t.Context(), autoscan.Scan{Folder: "arrived", Time: start.Add(-time.Second)}); err != nil {
 			t.Fatal(err)
@@ -434,4 +444,43 @@ func (blockingTarget) Available(context.Context) error { return nil }
 func (blockingTarget) Scan(ctx context.Context, _ autoscan.Scan) error {
 	<-ctx.Done()
 	return fmt.Errorf("%w: %w", ctx.Err(), autoscan.ErrTargetUnavailable)
+}
+
+func TestIdleDeliveryWritesOnlyToEndARetry(t *testing.T) {
+	target := connectedTarget("plex", &fakeTarget{})
+	proc := testProcessorWithConfig(t, Config{Targets: []Target{target}})
+	worker := &targetWorker{Target: target}
+
+	// An idle poll must work even when the database cannot accept writes.
+	if _, err := proc.store.db.Exec("PRAGMA query_only = ON"); err != nil {
+		t.Fatal(err)
+	}
+	if _, idle, err := proc.deliver(t.Context(), worker); err != nil || !idle {
+		t.Fatalf("idle poll = %v, %v, want idle without a write", idle, err)
+	}
+	if _, err := proc.store.db.Exec("PRAGMA query_only = OFF"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := proc.store.recordFailure(t.Context(), "plex", time.Minute, time.Now().Add(-time.Second), "offline"); err != nil {
+		t.Fatal(err)
+	}
+	if _, idle, err := proc.deliver(t.Context(), worker); err != nil || !idle {
+		t.Fatalf("poll after retry = %v, %v, want idle", idle, err)
+	}
+	assertTargetStatus(t, proc, "plex", 0, "offline", time.Time{})
+}
+
+func TestDeliveryReportsFailureToSaveRetry(t *testing.T) {
+	failure := errors.New("offline")
+	target := connectedTarget("plex", &fakeTarget{err: failure})
+	proc := testProcessorWithConfig(t, Config{Targets: []Target{target}})
+	if _, err := proc.store.db.Exec("PRAGMA query_only = ON"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, idle, err := proc.deliver(t.Context(), &targetWorker{Target: target})
+	if !errors.Is(err, failure) || idle {
+		t.Errorf("delivery = idle %v, %v, want original failure when retry cannot be saved", idle, err)
+	}
 }

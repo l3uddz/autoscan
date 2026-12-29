@@ -301,3 +301,21 @@ func assertAttempts(t *testing.T, target *fakeTarget, want int) {
 		t.Fatalf("Delivery attempts = %d, want %d", len(target.scans), want)
 	}
 }
+
+func TestNewRevisionStartsWithNoRejections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		target := &fakeTarget{onScan: func(autoscan.Scan) error { return errors.New("bad request") }}
+		proc := testProcessorWithConfig(t, Config{Targets: []Target{connectedTarget("server", target)}})
+		addScans(t, proc, "show")
+		defer startProcessor(t, proc)()
+
+		// The first failure belonged to the previous revision.
+		addScans(t, proc, "show")
+		time.Sleep(retriesUntilSetAside)
+		synctest.Wait()
+		assertAttempts(t, target, maxScanAttempts)
+		if n, err := proc.ScansRemaining(t.Context()); err != nil || n != 1 {
+			t.Fatalf("remaining = %d, %v, want the new revision still queued", n, err)
+		}
+	})
+}

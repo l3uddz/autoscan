@@ -1,9 +1,11 @@
 package processor
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -477,5 +479,24 @@ func TestStartupStoresEarlierScanTimesInUTC(t *testing.T) {
 	}
 	if want := []string{"mattn", "monotonic", "bst", "utc"}; !reflect.DeepEqual(delivered, want) {
 		t.Errorf("delivery order = %v, want %v", delivered, want)
+	}
+}
+
+func TestConfigureTargetsRejectsMissingOrDuplicateID(t *testing.T) {
+	store := getDatastore(t)
+	for _, id := range []string{"", "plex"} {
+		err := store.configureTargets([]Target{{ID: "plex"}, {ID: id}})
+		if err == nil || !strings.Contains(err.Error(), "target 2") {
+			t.Errorf("second target %q: got %v, want an error naming target 2", id, err)
+		}
+	}
+}
+
+func TestGetAvailableScanReturnsCancellation(t *testing.T) {
+	store := getDatastore(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := store.GetAvailableScan(ctx, "target", time.Now()); !errors.Is(err, context.Canceled) {
+		t.Errorf("GetAvailableScan = %v, want cancellation", err)
 	}
 }

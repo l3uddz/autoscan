@@ -36,6 +36,12 @@ func TestStatusReadyAfterReconnectWithYoungScans(t *testing.T) {
 		if !status.CanDeliver || len(status.Targets) != 1 || status.Targets[0].Pending != 1 || status.Targets[0].NextRetry != nil {
 			t.Fatalf("status after reconnect = %+v, want a ready target with one pending scan", status)
 		}
+		if age := status.OldestPendingAge; age == nil || *age != 15 {
+			t.Errorf("OldestPendingAge = %v, want 15 seconds", age)
+		}
+		if got := status.Targets[0].LastError; got != "target request failed" {
+			t.Errorf("LastError = %q, want the redacted failure until delivery", got)
+		}
 	})
 }
 
@@ -97,5 +103,43 @@ func TestStatusReadsWhileAnotherProcessWrites(t *testing.T) {
 
 	if _, _, _, err := proc.store.queueStatus(t.Context()); err != nil {
 		t.Errorf("queueStatus returned %v while another process holds the write lock", err)
+	}
+}
+
+func TestStatusReportsOnlyConfiguredTargetsWithStoredState(t *testing.T) {
+	proc := testProcessorWithConfig(t, Config{Targets: []Target{
+		{ID: "removed"}, {ID: "one", StatusLabel: "plex-1"}, {ID: "two", StatusLabel: "plex-2"},
+	}})
+	if _, err := proc.store.db.Exec("DELETE FROM scan_target WHERE id = 'removed'"); err != nil {
+		t.Fatal(err)
+	}
+	unavailable := autoscan.ErrTargetUnavailable.Error()
+	retry := time.Now().Add(time.Hour)
+	if err := proc.store.recordFailure(t.Context(), "one", time.Hour, retry, unavailable); err != nil {
+		t.Fatal(err)
+	}
+	if err := proc.store.recordFailure(t.Context(), "two", time.Hour, retry, "private URL: "+unavailable); err != nil {
+		t.Fatal(err)
+	}
+	status := proc.Status(t.Context())
+	if status.CanDeliver || len(status.Targets) != 2 {
+		t.Fatalf("status = %+v, want two targets waiting for retry", status)
+	}
+	for i, label := range []string{"plex-1", "plex-2"} {
+		got := status.Targets[i]
+		if got.ID != label || got.LastError != unavailable {
+			t.Errorf("target = %+v, want %s with only the public error", got, label)
+		}
+	}
+}
+
+func TestStatusReportsInvalidStoredScanTime(t *testing.T) {
+	proc := testProcessorWithConfig(t, Config{Targets: []Target{{ID: "plex"}}})
+	if _, err := proc.store.db.Exec("INSERT INTO scan (folder, priority, time) VALUES ('show', 1, 'invalid')"); err != nil {
+		t.Fatal(err)
+	}
+	status := proc.Status(t.Context())
+	if status.CanDeliver || status.OldestPendingAge != nil || !slices.Equal(status.Blockers, []string{"database_unavailable"}) {
+		t.Errorf("status = %+v, want a database blocker and no scan age", status)
 	}
 }
