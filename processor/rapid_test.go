@@ -85,6 +85,7 @@ func TestRapidRetrySurvivesRestart(t *testing.T) {
 		restart := rapid.IntRange(0, failures-1).Draw(rt, "restart after failure")
 		var got []time.Duration
 		var recovered bool
+		var deliveryErr error
 		synctest.Test(t, func(t *testing.T) {
 			server := &fakeTarget{err: autoscan.ErrTargetUnavailable}
 			target := connectedTarget("server", server)
@@ -93,9 +94,10 @@ func TestRapidRetrySurvivesRestart(t *testing.T) {
 			worker := &targetWorker{Target: target}
 			addScans(t, p, "show")
 			for i, expected := range delays[:failures] {
-				delay, _, err := p.deliver(t.Context(), worker)
-				if err != nil {
-					t.Fatal(err)
+				var delay time.Duration
+				delay, _, deliveryErr = p.deliver(t.Context(), worker)
+				if deliveryErr != nil {
+					return
 				}
 				got = append(got, delay)
 				if i == restart {
@@ -103,24 +105,25 @@ func TestRapidRetrySurvivesRestart(t *testing.T) {
 					worker = &targetWorker{Target: target}
 				}
 				time.Sleep(expected - time.Nanosecond)
-				remaining, _, err := p.deliver(t.Context(), worker)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if remaining != time.Nanosecond || p.Status(t.Context()).CanDeliver {
+				var remaining time.Duration
+				remaining, _, deliveryErr = p.deliver(t.Context(), worker)
+				if deliveryErr != nil || remaining != time.Nanosecond || p.Status(t.Context()).CanDeliver {
 					return
 				}
 				time.Sleep(time.Nanosecond)
 			}
 			server.err = nil
-			if _, _, err := p.deliver(t.Context(), worker); err != nil {
-				t.Fatal(err)
+			if _, _, deliveryErr = p.deliver(t.Context(), worker); deliveryErr != nil {
+				return
 			}
 			status := p.Status(t.Context())
 			sent := len(server.scans) == 1 && server.scans[0].Folder == "show" && p.ScansProcessed() == 1
 			recovered = sent && status.CanDeliver && len(status.Targets) == 1 &&
 				status.Targets[0].Pending == 0 && status.Targets[0].LastError == ""
 		})
+		if deliveryErr != nil {
+			rt.Fatal(deliveryErr)
+		}
 		if !recovered || len(got) != failures {
 			rt.Fatalf("retry delays %v, recovered %v", got, recovered)
 		}
