@@ -5,6 +5,7 @@ import (
 	"embed"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	// sqlite3 driver
 	_ "modernc.org/sqlite"
@@ -61,5 +62,34 @@ func TestMigrateReturnsVersionsReadError(t *testing.T) {
 	err = mg.Migrate(testMigrations, "test")
 	if err == nil || !strings.Contains(err.Error(), "versions") {
 		t.Fatalf("Migrate returned %v, want the error from reading the versions", err)
+	}
+}
+
+func TestMigrateAppliesNewVersionsAfterExistingOnes(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	mg, err := New(db, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files := fstest.MapFS{
+		"migrations/1.sql":         {Data: []byte("CREATE TABLE jobs (path TEXT)")},
+		"migrations/2/archive.sql": {Data: []byte("DROP TABLE jobs")},
+	}
+	if err := mg.Migrate(files, "test"); err != nil {
+		t.Fatal(err)
+	}
+	files["migrations/3.sql"] = &fstest.MapFile{Data: []byte("INSERT INTO jobs VALUES ('/tv')")}
+	if err := mg.Migrate(files, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var path string
+	if err := db.QueryRow("SELECT path FROM jobs").Scan(&path); err != nil || path != "/tv" {
+		t.Errorf("migrated path = %q, %v, want /tv", path, err)
 	}
 }
