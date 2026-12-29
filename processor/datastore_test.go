@@ -45,7 +45,11 @@ func pendingScans(store *datastore) (scans []autoscan.Scan, err error) {
 	return scans, rows.Err()
 }
 
-func getDatastore(t *testing.T) *datastore {
+func getDatastore(t interface {
+	Helper()
+	Fatal(...any)
+	Cleanup(func())
+}) *datastore {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
