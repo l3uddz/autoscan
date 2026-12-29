@@ -82,7 +82,7 @@ func renameFolders(seriesPath string, renamed []renamedEpisodeFile) ([]string, e
 		return nil, webhook.ErrMissingFields
 	}
 
-	folders := make([]string, 0, len(renamed)*2)
+	folders := make([]string, 0, len(renamed)*2) //nomutant:arithmetic-base capacity only, one old and one new folder per file
 	for _, file := range renamed {
 		if folder := webhook.ParentFolder(file.PreviousPath); folder != "" {
 			folders = append(folders, folder)

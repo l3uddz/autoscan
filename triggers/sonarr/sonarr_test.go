@@ -2,7 +2,6 @@ package sonarr
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -177,6 +176,16 @@ func TestHandler(t *testing.T) {
 			},
 		},
 		{
+			"Rejects a download without a relative file path",
+			Given{Config: standardConfig, Fixture: "testdata/download-no-file.json"},
+			Expected{StatusCode: http.StatusBadRequest},
+		},
+		{
+			"Rejects a rename without a series folder",
+			Given{Config: standardConfig, Fixture: "testdata/rename-no-series.json"},
+			Expected{StatusCode: http.StatusBadRequest},
+		},
+		{
 			"Returns bad request on invalid JSON",
 			Given{
 				Config:  standardConfig,
@@ -200,18 +209,13 @@ func TestHandler(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.Name, func(t *testing.T) {
+			var got []autoscan.Scan
 			callback := func(_ context.Context, scans ...autoscan.Scan) error {
 				// The webhook package tests the scan time.
 				for i := range scans {
 					scans[i].Time = time.Time{}
 				}
-				if !reflect.DeepEqual(tc.Expected.Scans, scans) {
-					t.Log(scans)
-					t.Log(tc.Expected.Scans)
-					t.Errorf("Scans do not equal")
-					return errors.New("Scans do not equal")
-				}
-
+				got = append(got, scans...)
 				return nil
 			}
 
@@ -236,6 +240,9 @@ func TestHandler(t *testing.T) {
 			defer res.Body.Close()
 			if res.StatusCode != tc.Expected.StatusCode {
 				t.Errorf("Status codes do not match: %d vs %d", res.StatusCode, tc.Expected.StatusCode)
+			}
+			if !reflect.DeepEqual(got, tc.Expected.Scans) {
+				t.Errorf("Got scans %v, want %v", got, tc.Expected.Scans)
 			}
 		})
 	}
