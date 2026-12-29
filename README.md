@@ -229,6 +229,8 @@ For a `Rename` event, Autoscan also scans the folder that each renamed file was 
 
 If Sonarr, Radarr, Readarr, or Lidarr runs on Windows, it sends paths such as `C:\TV\Show`.
 Autoscan finds the folders in these paths and keeps their separators.
+For example, a series folder of `\\nas/TV` and a relative file of `Season 1/episode.mkv` give `\\nas/TV/Season 1`.
+A bare drive such as `C:` stays relative and needs a rewrite to an absolute path.
 Write the `from` pattern of a rewrite rule for the same path form, for example `'^C:\\TV\\'` for `C:\TV\`.
 
 If you select a different event in Sonarr, Radarr, Readarr, or Lidarr, for example `On Grab`, Autoscan accepts the webhook and does not start a scan.
@@ -580,7 +582,7 @@ targets:
   Use the address of the Silo web interface, not the address of the Jellyfin compatibility server.
 - Token. Autoscan needs an admin API key of Silo. To create one, open the Silo web interface, go to Settings > API Keys, and add a key. The key starts with `sa_`. \
   Autoscan sends the key in the `Authorization: Bearer <token>` header. \
-  If the URL contains `user:password@` for a reverse proxy with Basic authentication, autoscan uses the `Authorization` header for the proxy. In that case, autoscan sends the key in the `token` query parameter. Autoscan removes the key and the password from its logs. \
+  If the URL contains `user:password@` for a reverse proxy with Basic authentication, autoscan uses the `Authorization` header for the proxy. In that case, autoscan sends the key in the `token` query parameter. Autoscan masks both credentials in logs and error details, even when their values overlap. \
   If your proxy logs request URLs, configure it to remove the `token` parameter from its access log. Otherwise, the access log contains the key. To keep the key out of URLs, use a URL without `user:password@`, such as a direct internal Silo URL.
 - Rewrite. Silo can run in a Docker container instead of on the host OS. Autoscan can also run in a Docker container. In both cases, you must rewrite the paths. For more information, read the [rewriting section](#rewriting-paths).
 

@@ -1,6 +1,7 @@
 [tools]
 go = "1.27"
 golangci-lint = "2.15.0"
+jq = "1.8.1"
 "go:golang.org/x/tools/cmd/deadcode" = "0.53.0"
 goreleaser = "2.20.2"
 # This revision passes -short to test binaries and limits coverage to changed packages for --diff.
@@ -18,6 +19,10 @@ run = ["go get -u ./...", { task = "vendor" }]
 description = "Run the Go tests with the race detector"
 # GO_PACKAGES adds arguments to go test, for example GO_PACKAGES="-run TestX".
 run = "go test ./... -cover -v -race ${GO_PACKAGES:-}"
+
+[tasks.rapid]
+description = "Run fresh Rapid properties in every package (RAPID_CHECKS defaults to 1000)"
+run = ".github/scripts/rapid.sh"
 
 [tasks.mutation]
 description = "Mutation test Go lines changed since the merge base with BASE (default origin/master)"

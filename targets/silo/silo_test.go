@@ -297,6 +297,8 @@ func TestNewReportsInvalidToken(t *testing.T) {
 // TestBasicAuthProxy checks that the Basic auth of a proxy and the token
 // both reach the server, and that neither credential reaches the log.
 func TestBasicAuthProxy(t *testing.T) {
+	// Mask the entire password even when it contains the Silo token.
+	const proxyPassword = "secret-" + testToken
 	out := captureLog(t)
 	silo := &fakeSilo{
 		libraries: []fakeLibrary{{ID: 1, Name: "TV", Paths: []string{"/mnt/tv"}, Enabled: true}},
@@ -305,19 +307,19 @@ func TestBasicAuthProxy(t *testing.T) {
 	handler := silo.handler()
 	var blocked atomic.Bool
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if user, password, _ := r.BasicAuth(); user != "user" || password != "secret" {
+		if user, password, _ := r.BasicAuth(); user != "user" || password != proxyPassword {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/scan") && blocked.Load() {
-			writeProblem(w, http.StatusForbidden, "blocked", "blocked "+r.URL.RequestURI()+" for user:secret")
+			writeProblem(w, http.StatusForbidden, "blocked", "blocked "+r.URL.RequestURI()+" for user:"+proxyPassword)
 			return
 		}
 		handler.ServeHTTP(w, r)
 	}))
 	defer proxy.Close()
 
-	proxyURL := strings.Replace(proxy.URL, "http://", "http://user:secret@", 1)
+	proxyURL := strings.Replace(proxy.URL, "http://", "http://user:"+proxyPassword+"@", 1)
 	target, err := New(t.Context(), Config{URL: proxyURL, Token: testToken, Verbosity: "trace"})
 	if err != nil {
 		t.Fatalf("New returned %v", err)

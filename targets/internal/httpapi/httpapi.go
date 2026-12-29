@@ -308,18 +308,46 @@ func RedactURL(raw string, secretParams ...string) string {
 // are percent-encoded.
 func (c *Client) RedactText(text string, token string) string {
 	password, _ := c.base.User.Password()
+	var patterns []string
 	for _, secret := range []string{token, password} {
 		if secret != "" {
-			text = secretPattern(secret).ReplaceAllString(text, "xxxxx")
+			patterns = append(patterns, secretPattern(secret))
 		}
 	}
-	return text
+	if len(patterns) == 0 {
+		return text
+	}
+	secrets := regexp.MustCompile(strings.Join(patterns, "|"))
+	secrets.Longest()
+	return maskCredentials(text, secrets)
+}
+
+// Search from the next rune after each match starts. Another credential
+// can start inside the match and continue past its end.
+func maskCredentials(text string, secrets *regexp.Regexp) string {
+	var masked strings.Builder
+	end := 0
+	for offset := 0; ; {
+		match := secrets.FindStringIndex(text[offset:])
+		if match == nil {
+			masked.WriteString(text[end:])
+			return masked.String()
+		}
+		start := offset + match[0]
+		if start >= end {
+			masked.WriteString(text[end:start])
+			masked.WriteString("xxxxx")
+		}
+		end = max(end, offset+match[1])
+		_, size := utf8.DecodeRuneInString(text[start:])
+		offset = start + size
+	}
 }
 
 // secretPattern matches secret in plain text and in a URL. A URL can encode
 // any character, with upper-case or lower-case digits, and a query can encode
 // a space as "+".
-func secretPattern(secret string) *regexp.Regexp {
+func secretPattern(secret string) string {
 	var pattern strings.Builder
 	for secret != "" {
 		// A byte that is not UTF-8 is one character with its own encoded form.
@@ -337,7 +365,7 @@ func secretPattern(secret string) *regexp.Regexp {
 		fmt.Fprintf(&pattern, ")|%s)", plain)
 		secret = secret[size:]
 	}
-	return regexp.MustCompile(pattern.String())
+	return pattern.String()
 }
 
 // bodyError wraps an error from reading or decoding a response body.

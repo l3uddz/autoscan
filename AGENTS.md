@@ -85,7 +85,7 @@ Apply SOLID, KISS, DRY, and YAGNI to each code change.
 ## Checks
 
 You need [mise](https://mise.jdx.dev). Run `mise install` once to install
-the Go, goreleaser, golangci-lint, deadcode, and Gremlins versions from `mise.toml`. CI
+the Go, goreleaser, golangci-lint, deadcode, jq and Gremlins versions from `mise.toml`. CI
 installs the same versions. Run `mise tasks` to list the tasks.
 
 The required `build` job runs the following commands in order before
@@ -95,6 +95,7 @@ packaging a PR. Run the same commands before you push.
 mise run vendor
 mise run test
 mise run lint
+mise run rapid
 mise run mutation
 ```
 
@@ -102,6 +103,21 @@ mise run mutation
 `vendor/`. Do not commit it. If `go mod tidy` changes `go.mod` or `go.sum`,
 commit those changes with the change that caused them. If `go mod tidy`
 changes the committed files, CI fails.
+
+`mise run test` includes the Rapid properties under the race detector.
+`mise run rapid` runs them again with fresh inputs and no Go result cache.
+PR builds require 1,000 cases per property in every package before Gremlins.
+For a larger backfill, run `RAPID_CHECKS=10000 mise run rapid`.
+
+- Use a top-level `TestRapid...` test with `rapid.Check` in the package that
+  owns the behavior. Extend its generators and expectations when a rule
+  changes. The check fails on missing, skipped or incomplete properties.
+- Assert observable results such as delivered folder identities, HTTP
+  responses or committed rows. Keep a fixed example for each confirmed bug.
+- Replay the reported seed, for example
+  `go test ./triggers/webhook -count=1 -run '^TestRapidFileFolderKeepsWindowsParent$' -rapid.seed=566`.
+  Gremlins gives every mutant the same inputs and disables failure file
+  writes so intentional failures leave no examples behind.
 
 `mise run lint` runs golangci-lint with the configuration in `.golangci.yml`
 and checks for unreachable production functions with `deadcode ./cmd/autoscan`.

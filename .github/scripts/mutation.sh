@@ -27,4 +27,7 @@ if (( ${#mutators[@]} == 0 )); then
 fi
 echo "Gremlins mutators: ${mutators[*]}"
 
+# Give the baseline and each mutant the same inputs. A killed mutant must
+# not leave a Rapid failure in the checkout for future tests to replay.
+export RAPID_SEED=1 RAPID_NOFAILFILE=true
 exec gremlins unleash "${mutators[@]}" "$@"
