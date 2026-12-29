@@ -3,6 +3,8 @@ go = "1.27"
 golangci-lint = "2.15.0"
 "go:golang.org/x/tools/cmd/deadcode" = "0.53.0"
 goreleaser = "2.20.2"
+# This revision passes -short to test binaries and limits coverage to changed packages for --diff.
+"go:github.com/go-gremlins/gremlins/cmd/gremlins" = "0.10.1-0.20261228161525-125c21274486"
 
 [tasks.vendor]
 description = "Tidy the Go modules and create vendor/"
@@ -16,6 +18,17 @@ run = ["go get -u ./...", { task = "vendor" }]
 description = "Run the Go tests with the race detector"
 # GO_PACKAGES adds arguments to go test, for example GO_PACKAGES="-run TestX".
 run = "go test ./... -cover -v -race ${GO_PACKAGES:-}"
+
+[tasks.mutation]
+description = "Mutation test Go lines changed since the merge base with BASE (default origin/master)"
+# An external diff driver can hide every changed line from Gremlins.
+env = { GOFLAGS = "-short", GIT_CONFIG_GLOBAL = "/dev/null" }
+run = '.github/scripts/mutation.sh --diff "${BASE:-origin/master}"'
+
+[tasks."mutation:full"]
+description = "Mutation test all Go code or the packages after -- (e.g. ./processor)"
+env = { GOFLAGS = "-short" }
+run = ".github/scripts/mutation.sh"
 
 [tasks.format]
 description = "Format the Go files with the formatters in .golangci.yml"

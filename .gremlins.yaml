@@ -1,0 +1,20 @@
+# Mutation testing with Gremlins: `mise run mutation` and `mise run mutation:full`.
+# Reference: https://gremlins.dev/latest/usage/configuration/
+unleash:
+  # Print only the mutants that need attention: lived, not covered, timed out, errored, flaky.
+  output-statuses: "lctef"
+  output-diff-statuses: "l"
+  # Build each package's tests once for all its mutants, not once per mutant.
+  schemata: true
+  # Leave out mutants that compile to the same code as the original.
+  detect-equivalent: true
+  # A mutant can loop and allocate without end.
+  test-memory-limit: "2G"
+  # A mutant that only timed out because of load gets a second run on its own. One that hangs
+  # again breaks the code in a way the tests notice, so timeouts do not fail the run.
+  retry-timed-out: true
+  timeout-max: 15s
+  # No mutator is turned off here, and .github/scripts/mutation.sh turns every one on.
+  threshold:
+    efficacy: 100
+    mutant-coverage: 100

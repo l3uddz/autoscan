@@ -85,16 +85,17 @@ Apply SOLID, KISS, DRY, and YAGNI to each code change.
 ## Checks
 
 You need [mise](https://mise.jdx.dev). Run `mise install` once to install
-the Go, goreleaser, golangci-lint, and deadcode versions from `mise.toml`. CI
+the Go, goreleaser, golangci-lint, deadcode, and Gremlins versions from `mise.toml`. CI
 installs the same versions. Run `mise tasks` to list the tasks.
 
 The required `build` job runs the following commands in order before
-packaging. Run the same commands before you push.
+packaging a PR. Run the same commands before you push.
 
 ```sh
 mise run vendor
 mise run test
 mise run lint
+mise run mutation
 ```
 
 `mise run vendor` runs `go mod tidy` and then creates `vendor/`. Git ignores
@@ -121,6 +122,21 @@ A lint failure fails the `build` job.
 - Fix each finding. Do not hide one with a `//nolint` comment. Disable a
   check only in `.golangci.yml`, with the reason in a comment, and only
   after the maintainer agrees.
+
+`mise run mutation` runs Gremlins on changed Go lines since the merge base
+with `origin/master`. Fetch the base first and stage new files so Git sees
+them. Set `BASE=<ref>` to compare with a different revision. PR builds use
+the exact base commit from the event. Push and release builds skip this step.
+
+- Both mutation tasks enable every mutator and run tests in short mode.
+  A surviving or uncovered mutant fails the check. Add a test for the
+  behavior it changes. For a mutation that cannot be observed in the test
+  process, explain why on that line with `//nomutant:<mutator> <reason>`.
+- Gremlins retries timeouts one at a time. Check repeated timeouts for
+  hangs. They are reported separately from the two 100% thresholds.
+- Run `mise run mutation:full` before releases and when upgrading Gremlins.
+  A diff can miss weakened tests for unchanged code. To check one package,
+  run `mise run mutation:full -- ./processor`.
 
 A separate `govulncheck` job in the `ci` workflow checks for known
 vulnerabilities. It is not a required check, so a new advisory does not block
