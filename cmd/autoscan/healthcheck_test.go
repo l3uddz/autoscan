@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -32,7 +33,12 @@ func TestMain(m *testing.M) {
 // the home directory. It returns the exit code and the output.
 func runHealthcheckProcess(t *testing.T, home string, env []string, args ...string) (int, string) {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], append([]string{"--healthcheck"}, args...)...)
+	return runProcess(t, home, env, append([]string{"--healthcheck"}, args...)...)
+}
+
+func runProcess(t *testing.T, home string, env []string, args ...string) (int, string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
 	// Only these variables, so no AUTOSCAN_* value of the caller applies.
 	// A test binary built with -cover prints a warning without GOCOVERDIR.
 	cmd.Env = append([]string{runMainEnv + "=1", "HOME=" + home, "GOCOVERDIR=" + t.TempDir()}, env...)
@@ -99,6 +105,9 @@ func TestHealthcheckFindsListenAddress(t *testing.T) {
 			port := listenTest(t, tc.listen, healthOnly)
 			path := writeTestConfig(t, fmt.Sprintf(tc.config, port))
 
+			if err := healthcheck(t.Context(), path); err != nil {
+				t.Errorf("healthcheck: %v", err)
+			}
 			if code, output := runHealthcheckProcess(t, t.TempDir(), nil, "--config", path); code != 0 {
 				t.Errorf("exit code = %d, want 0, output: %s", code, output)
 			}
@@ -109,9 +118,14 @@ func TestHealthcheckFindsListenAddress(t *testing.T) {
 // The server accepts a service name as the port, but a test cannot listen on
 // port 80, so this test checks only the URL.
 func TestHealthURLResolvesServiceName(t *testing.T) {
-	got, err := healthURL(t.Context(), "[::1]:http")
-	if want := "http://[::1]:80/health"; err != nil || got != want {
-		t.Errorf("healthURL = %q, %v, want %q", got, err, want)
+	for listen, want := range map[string]string{
+		"[::1]:http": "http://[::1]:80/health",
+		"[::]:http":  "http://127.0.0.1:80/health",
+		":http":      "http://127.0.0.1:80/health",
+	} {
+		if got, err := healthURL(t.Context(), listen); err != nil || got != want {
+			t.Errorf("healthURL(%q) = %q, %v, want %q", listen, got, err, want)
+		}
 	}
 }
 
@@ -170,6 +184,9 @@ func TestHealthcheckChecksEveryHost(t *testing.T) {
 	// Nothing listens on the second address.
 	path := writeTestConfig(t, fmt.Sprintf("port: %s\nhost: [127.0.0.1, 127.0.0.2]\n", port))
 
+	if err := healthcheck(t.Context(), path); err == nil || !strings.Contains(err.Error(), "127.0.0.2") {
+		t.Errorf("healthcheck = %v, want the address that does not answer", err)
+	}
 	output := expectUnhealthy(t, "--config", path)
 	if !strings.Contains(output, "127.0.0.2") {
 		t.Errorf("output = %q, want the address that does not answer", output)
@@ -210,7 +227,11 @@ func TestHealthcheckRejectsInvalidConfigWithoutItsValues(t *testing.T) {
 		"inotify config": "triggers: {inotify: [{paths: [{path: '', rewrite: [{from: " + secret + "}]}]}]}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			output := expectUnhealthy(t, "--config", writeTestConfig(t, fmt.Sprintf("port: %s\n%s", port, config)))
+			path := writeTestConfig(t, fmt.Sprintf("port: %s\n%s", port, config))
+			if err := healthcheck(t.Context(), path); !errors.Is(err, errInvalidConfig) {
+				t.Errorf("healthcheck = %v, want the redacted config error", err)
+			}
+			output := expectUnhealthy(t, "--config", path)
 			if !strings.Contains(output, errInvalidConfig.Error()) {
 				t.Errorf("output = %q, want the config error", output)
 			}
@@ -223,7 +244,11 @@ func TestHealthcheckRejectsInvalidConfigWithoutItsValues(t *testing.T) {
 
 func TestHealthcheckFailsIfConfigCannotBeRead(t *testing.T) {
 	// The parent of this path is a file, so the server stops with an error.
-	expectUnhealthy(t, "--config", filepath.Join(writeTestConfig(t, "port: 1\n"), "config.yml"))
+	path := filepath.Join(writeTestConfig(t, "port: 1\n"), "config.yml")
+	if err := healthcheck(t.Context(), path); err == nil || !strings.Contains(err.Error(), "open config") {
+		t.Errorf("healthcheck = %v, want an open error", err)
+	}
+	expectUnhealthy(t, "--config", path)
 }
 
 func TestHealthcheckUsesDefaultConfigWithoutSideEffects(t *testing.T) {
@@ -237,6 +262,9 @@ func TestHealthcheckUsesDefaultConfigWithoutSideEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []string{"XDG_CONFIG_HOME=" + configHome}
+	if got, want := healthcheckConfigPath(), filepath.Join(getBinaryPath(), "config.yml"); got != want {
+		t.Errorf("missing config directory: got %q, want %q", got, want)
+	}
 
 	if code, output := runHealthcheckProcess(t, home, env); code != 0 {
 		t.Errorf("exit code without config = %d, want 0, output: %s", code, output)
@@ -264,6 +292,9 @@ func TestHealthcheckUsesDefaultConfigWithoutSideEffects(t *testing.T) {
 	// An invalid config proves that the check reads this file.
 	if err := os.WriteFile(filepath.Join(dir, "config.yml"), []byte("host: []\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := healthcheck(t.Context(), ""); !errors.Is(err, errInvalidConfig) {
+		t.Errorf("default config: got %v, want invalid config", err)
 	}
 	if code, _ := runHealthcheckProcess(t, home, env); code == 0 {
 		t.Error("exit code with an invalid default config = 0, want a failure")
@@ -293,4 +324,20 @@ func listFiles(t *testing.T, dir string) []string {
 		t.Fatal(err)
 	}
 	return files
+}
+
+func TestHealthcheckReportsHTTPStatus(t *testing.T) {
+	port := listenTest(t, "127.0.0.1:0", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	path := writeTestConfig(t, "port: "+port+"\n")
+	if err := healthcheck(t.Context(), path); err == nil || !strings.Contains(err.Error(), "HTTP 503") {
+		t.Errorf("healthcheck = %v, want the HTTP failure", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := healthcheck(ctx, path); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled healthcheck = %v, want cancellation", err)
+	}
 }

@@ -30,6 +30,9 @@ var errInvalidConfig = errors.New("config is not valid, the autoscan log shows t
 // listen address. A missing or empty file is healthy, because the server
 // then waits for the file and does not listen yet.
 func healthcheck(ctx context.Context, path string) error {
+	if path == "" {
+		path = healthcheckConfigPath()
+	}
 	file, err := openConfig(path)
 	if errors.Is(err, errConfigNotReady) {
 		return nil

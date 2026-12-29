@@ -144,6 +144,11 @@ func TestHandler(t *testing.T) {
 			},
 		},
 		{
+			"Rejects a download without a relative file path",
+			Given{Config: standardConfig, Fixture: "testdata/download-no-file.json"},
+			Expected{StatusCode: http.StatusBadRequest},
+		},
+		{
 			"Returns bad request on invalid JSON",
 			Given{
 				Config:  standardConfig,

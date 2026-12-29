@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -11,12 +12,15 @@ import (
 // the separators of the input, so that rewrite rules match each folder in
 // the same form as the other paths of the event.
 
+var (
+	drivePrefix  = regexp.MustCompile(`^[A-Za-z]:`)
+	deviceMarker = regexp.MustCompile(`^[?.][\\/]`)
+)
+
 // windowsPath reports whether p is a Windows path with a drive letter or
 // a UNC path, such as C:\TV or \\server\share.
 func windowsPath(p string) bool {
-	hasDrive := len(p) >= 2 && p[1] == ':' &&
-		('a' <= p[0] && p[0] <= 'z' || 'A' <= p[0] && p[0] <= 'Z')
-	return hasDrive || strings.HasPrefix(p, `\\`)
+	return drivePrefix.MatchString(p) || strings.HasPrefix(p, `\\`)
 }
 
 // absolutePath reports whether p is an absolute Unix or Windows path. A
@@ -54,27 +58,29 @@ func cleanUNC(dir string) string {
 	return cleanSharePath(dir, 2)
 }
 
+// The caller has already identified a two-byte Windows prefix.
 func isDevicePrefix(p string) bool {
-	return len(p) >= 4 && (p[2] == '?' || p[2] == '.') && (p[3] == '\\' || p[3] == '/')
+	return deviceMarker.MatchString(p[2:])
 }
 
 func isDeviceVolumeRoot(file string, sep int) bool {
-	if !isDevicePrefix(file) || sep <= 4 {
+	if !isDevicePrefix(file) {
 		return false
 	}
-	first := strings.IndexAny(file[4:], `/\`)
-	return first > 0 && 4+first == sep && !strings.EqualFold(file[4:sep], "UNC")
+	// ParentFolder has already ruled out separators within the prefix.
+	volume := file[4:sep]
+	return volume != "" && !strings.ContainsAny(volume, `/\`) && !strings.EqualFold(volume, "UNC")
 }
 
 func cleanDevicePath(dir string) string {
-	if len(dir) >= 8 && strings.EqualFold(dir[4:7], "UNC") && (dir[7] == '\\' || dir[7] == '/') {
-		return cleanSharePath(dir, 8)
-	}
 	sep := strings.IndexAny(dir[4:], `/\`)
 	if sep <= 0 {
 		return dir
 	}
 	volEnd := 4 + sep
+	if strings.EqualFold(dir[4:volEnd], "UNC") {
+		return cleanSharePath(dir, volEnd+1)
+	}
 	return cleanRootedSuffix(dir[:volEnd], dir[volEnd:])
 }
 
@@ -120,7 +126,7 @@ func ParentFolder(file string) string {
 
 	i := strings.LastIndexAny(file, `/\`)
 	switch {
-	case i < 0:
+	case i == -1:
 		return ""
 	case strings.HasPrefix(file, `\\`) && i <= 1:
 		return ""

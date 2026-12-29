@@ -132,32 +132,22 @@ func main() {
 
 	// The check runs before the logger, which opens the log file.
 	if cli.Healthcheck {
-		runHealthcheck()
+		if err := healthcheck(context.Background(), cli.Config); err != nil { //nomutant:conditionals-negation os.Exit is tested in a subprocess
+			fmt.Fprintf(os.Stderr, "autoscan: unhealthy: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 
 	applyDefaultPaths(&cli.Config, &cli.Database, &cli.Log)
 	log.Logger = newLogger(cli.Log, cli.Verbosity)
 
-	if err := run(version); err != nil {
+	if err := run(version); err != nil { //nomutant:conditionals-negation Fatal is tested in a subprocess
 		log.Fatal().
 			Err(err).
 			Msg("Failed running autoscan")
 	}
 	log.Info().Msg("Stopped")
-}
-
-// runHealthcheck checks the server that uses the config path in cli. It
-// exits with code 1 if the server is not healthy.
-func runHealthcheck() {
-	path := cli.Config
-	if path == "" {
-		path = healthcheckConfigPath()
-	}
-	if err := healthcheck(context.Background(), path); err != nil {
-		fmt.Fprintf(os.Stderr, "autoscan: unhealthy: %v\n", err)
-		os.Exit(1)
-	}
 }
 
 // run starts autoscan with the paths in cli and runs it until a stop
@@ -220,33 +210,33 @@ func run(version string) error {
 		return fmt.Errorf("initialise trigger: %w", err)
 	}
 
-	return serveAndWait(version, runtimeApp{
-		config:     c,
-		proc:       proc,
-		watchers:   watchers,
-		router:     router,
-		hasTargets: len(targets) > 0,
+	return serveAndWait(context.Background(), version, runtimeApp{
+		config:      c,
+		proc:        proc,
+		watchers:    watchers,
+		router:      router,
+		targetCount: len(targets),
 	})
 }
 
 type runtimeApp struct {
-	config     config
-	proc       *processor.Processor
-	watchers   []*inotify.Trigger
-	router     http.Handler
-	hasTargets bool
+	config      config
+	proc        *processor.Processor
+	watchers    []*inotify.Trigger
+	router      http.Handler
+	targetCount int
 }
 
-func serveAndWait(version string, app runtimeApp) error {
+func serveAndWait(ctx context.Context, version string, app runtimeApp) error {
 	// Catch stop signals only after startup. Before this point, a stop
 	// signal ends autoscan at once, for example while it waits for config.
 	// A web server that fails also stops autoscan, and run returns its error.
-	serving, serverFailed := context.WithCancelCause(context.Background())
+	serving, serverFailed := context.WithCancelCause(ctx)
 	defer serverFailed(nil)
 	ctx, stop := signal.NotifyContext(serving, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	servers, err := startServers(app.config.Host, app.config.Port, app.router, serverFailed)
+	servers, err := startServers(serving, app.config.Host, app.config.Port, app.router, serverFailed)
 	if err != nil {
 		return fmt.Errorf("start web server: %w", err)
 	}
@@ -257,7 +247,7 @@ func serveAndWait(version string, app runtimeApp) error {
 		Str("version", version).
 		Msg("Initialised")
 
-	if !app.hasTargets {
+	if app.targetCount == 0 {
 		log.Warn().Msg("No targets initialised, processor stopped, triggers will continue...")
 	} else {
 		log.Info().Msg("Processor started")
@@ -270,9 +260,7 @@ func serveAndWait(version string, app runtimeApp) error {
 	serverErr := context.Cause(serving)
 	log.Info().Err(serverErr).Msg("Shutting down")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	shutdown(shutdownCtx, servers, backgroundDone)
+	shutdown(context.WithoutCancel(ctx), servers, backgroundDone)
 	return serverErr
 }
 
@@ -335,8 +323,11 @@ func startBackground(ctx context.Context, proc *processor.Processor, watchers []
 
 // shutdown stops all servers at the same time, so no server accepts new
 // requests while another waits for its open requests. Then it waits for the
-// background workers to stop. It waits at most until ctx ends.
+// background workers to stop. All workers and servers share one deadline.
 func shutdown(ctx context.Context, servers []*http.Server, workersDone <-chan struct{}) {
+	ctx, cancel := context.WithTimeout(ctx, shutdownTimeout)
+	defer cancel()
+
 	var stopped sync.WaitGroup
 	for _, srv := range servers {
 		stopped.Go(func() {
@@ -375,10 +366,10 @@ func newLogger(path string, verbosity int) zerolog.Logger {
 	}))
 
 	switch {
-	case verbosity == 1:
-		return logger.Level(zerolog.DebugLevel)
 	case verbosity > 1:
 		return logger.Level(zerolog.TraceLevel)
+	case verbosity == 1:
+		return logger.Level(zerolog.DebugLevel)
 	default:
 		return logger.Level(zerolog.InfoLevel)
 	}
@@ -397,11 +388,11 @@ func listenAddr(host string, port int) string {
 // A host without a port uses port. It opens every listener before it serves,
 // so it returns the error of a host that cannot listen, and then serves on
 // no host. If a server fails later, it calls fail with the error.
-func startServers(hosts []string, port int, handler http.Handler, fail func(error)) ([]*http.Server, error) {
+func startServers(ctx context.Context, hosts []string, port int, handler http.Handler, fail func(error)) ([]*http.Server, error) {
 	var lc net.ListenConfig
 	listeners := make([]net.Listener, 0, len(hosts))
 	for _, host := range hosts {
-		ln, err := lc.Listen(context.Background(), "tcp", listenAddr(host, port))
+		ln, err := lc.Listen(ctx, "tcp", listenAddr(host, port))
 		if err != nil {
 			for _, open := range listeners {
 				_ = open.Close()
@@ -421,6 +412,7 @@ func startServers(hosts []string, port int, handler http.Handler, fail func(erro
 		}
 		servers = append(servers, srv)
 
+		log.Info().Msgf("Starting server on %s", srv.Addr)
 		go serve(srv, ln, fail)
 	}
 
@@ -430,7 +422,6 @@ func startServers(hosts []string, port int, handler http.Handler, fail func(erro
 // serve serves srv on ln until srv shuts down. If srv fails, serve calls
 // fail with the error.
 func serve(srv *http.Server, ln net.Listener, fail func(error)) {
-	log.Info().Msgf("Starting server on %s", srv.Addr)
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		fail(fmt.Errorf("web server on %s: %w", srv.Addr, err))
 	}

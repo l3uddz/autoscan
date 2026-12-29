@@ -5,7 +5,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -15,45 +17,41 @@ func TestWaitForConfigOpensExistingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	logs := captureLogs(t)
 	file, err := waitForConfig(path, time.Hour)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	file.Close()
+	if logs.Len() != 0 {
+		t.Errorf("existing config logged a wait: %s", logs.String())
+	}
 }
 
 func TestWaitForConfigWaitsForMissingAndEmptyFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yml")
-
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		// an empty file is not ready yet
-		_ = os.WriteFile(path, nil, 0o600)
-		time.Sleep(50 * time.Millisecond)
-		_ = os.WriteFile(path, []byte("port: 3030\n"), 0o600)
-	}()
-
-	done := make(chan error, 1)
-	go func() {
-		file, err := waitForConfig(path, 10*time.Millisecond)
-		if err == nil {
-			info, statErr := file.Stat()
-			if statErr == nil && info.Size() == 0 {
-				err = errors.New("opened the config file while it was empty")
+	synctest.Test(t, func(t *testing.T) {
+		logs := captureLogs(t)
+		path := filepath.Join(t.TempDir(), "config.yml")
+		go func() {
+			time.Sleep(time.Second)
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Error(err)
 			}
-			file.Close()
-		}
-		done <- err
-	}()
+			time.Sleep(5 * time.Second)
+			if err := os.WriteFile(path, []byte("port: 4040\n"), 0o600); err != nil {
+				t.Error(err)
+			}
+		}()
 
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("expected no error, got %v", err)
+		start := time.Now()
+		c, err := loadConfig(path)
+		if err != nil || c.Port != 4040 || time.Since(start) != 10*time.Second {
+			t.Fatalf("loadConfig returned port %d, %v after %v, want port 4040 after two retries", c.Port, err, time.Since(start))
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("waitForConfig did not return after the config file appeared")
-	}
+		if !strings.Contains(logs.String(), "Found config") {
+			t.Errorf("missing recovery notice: %s", logs.String())
+		}
+	})
 }
 
 func TestWaitForConfigReturnsOtherErrors(t *testing.T) {
@@ -62,7 +60,7 @@ func TestWaitForConfigReturnsOtherErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := waitForConfig(filepath.Join(parent, "config.yml"), time.Hour)
+	_, err := loadConfig(filepath.Join(parent, "config.yml"))
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("expected a non-ErrNotExist error, got %v", err)
 	}

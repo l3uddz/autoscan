@@ -35,7 +35,7 @@ jobs:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # tools: go, goreleaser, and golangci-lint, at the versions in mise.toml
+      # Install the tools pinned in mise.toml.
       - name: mise
         uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
 
@@ -54,7 +54,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # tools: go, goreleaser, and golangci-lint, at the versions in mise.toml
+      # Install the tools pinned in mise.toml.
       - name: mise
         uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
 
@@ -90,6 +90,14 @@ jobs:
       # lint: formatting, go vet, staticcheck, and the complexity limit
       - name: lint
         run: mise run lint
+
+      # Use the exact base of the PR merge commit, even if master advances.
+      - name: mutation tests
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 60
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: mise run mutation
 
       # Docker tags: the version and latest for a v* tag. Otherwise the
       # branch tag from docker-branch-tag.sh, which docker-cleanup.yml also

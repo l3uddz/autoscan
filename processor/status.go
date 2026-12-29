@@ -29,7 +29,7 @@ func (p *Processor) Status(ctx context.Context) Status {
 	// Start the anchor check before the database read, so that a slow check
 	// cannot use up the time that the read needs.
 	var anchors *anchorProbe
-	if len(p.anchors) > 0 {
+	if len(p.anchors) != 0 {
 		anchors = p.probeAnchors()
 	}
 	// Compare the queue state with the time of its read, not with the time

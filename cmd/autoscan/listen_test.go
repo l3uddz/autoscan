@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestListenAddr(t *testing.T) {
@@ -34,7 +35,7 @@ func TestStartServersReturnsListenError(t *testing.T) {
 	defer taken.Close()
 
 	free := "127.0.0.1:0"
-	servers, err := startServers([]string{free, taken.Addr().String()}, 0, http.NotFoundHandler(), func(error) {})
+	servers, err := startServers(t.Context(), []string{free, taken.Addr().String()}, 0, http.NotFoundHandler(), func(error) {})
 	if err == nil {
 		for _, srv := range servers {
 			srv.Close()
@@ -47,7 +48,7 @@ func TestStartServersReturnsListenError(t *testing.T) {
 }
 
 func TestStartServersServesEachHost(t *testing.T) {
-	servers, err := startServers([]string{"127.0.0.1:0", "127.0.0.1:0"}, 0, http.HandlerFunc(healthHandler), func(error) {})
+	servers, err := startServers(t.Context(), []string{"127.0.0.1:0", "127.0.0.1:0"}, 0, http.HandlerFunc(healthHandler), func(error) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +58,13 @@ func TestStartServersServesEachHost(t *testing.T) {
 		}
 	}()
 
+	if len(servers) != 2 {
+		t.Fatalf("got %d servers, want 2", len(servers))
+	}
 	for _, srv := range servers {
+		if srv.ReadHeaderTimeout != 10*time.Second || srv.IdleTimeout != 2*time.Minute {
+			t.Errorf("server header and idle timeouts = %v, %v, want 10s and 2m", srv.ReadHeaderTimeout, srv.IdleTimeout)
+		}
 		res, err := http.Get("http://" + srv.Addr + "/health")
 		if err != nil {
 			t.Fatal(err)

@@ -34,7 +34,7 @@ func (a authConfig) enabled() bool {
 }
 
 func (a authConfig) empty() bool {
-	return a.Username == "" && a.Password == ""
+	return a == (authConfig{})
 }
 
 func (a authConfig) incomplete() bool {
@@ -96,15 +96,14 @@ func findConfigDirectory(usable func(dir string) bool) string {
 
 	// config dir
 	ucd, err := userConfigDirFunc()
-	if err == nil && ucd != "" {
-		acd := filepath.Join(ucd, "autoscan")
-		if usable(acd) {
-			return acd
-		}
-	} else if err != nil {
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "autoscan: unable to determine user config directory: %v\n", err)
+		return bcd
 	}
-
+	acd := filepath.Join(ucd, "autoscan")
+	if usable(acd) {
+		return acd
+	}
 	return bcd
 }
 

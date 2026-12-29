@@ -289,7 +289,7 @@ func (t *Trigger) visitDirEntry(ctx context.Context, root, path string, d fs.Dir
 	if err == nil {
 		return false, nil
 	}
-	return false, t.walkError(root, path, d, err)
+	return false, t.walkError(root, path, err)
 }
 
 // watchDir adds a watch for the directory at path.
@@ -314,7 +314,7 @@ func (t *Trigger) removeWatchedBelow(lost string) {
 // walkError returns what the walk of watchTree does after err at path. It
 // fails the walk at root and at the inotify watch limit. Below root, it logs
 // a warning and skips the entry.
-func (t *Trigger) walkError(root, path string, d fs.DirEntry, err error) error {
+func (t *Trigger) walkError(root, path string, err error) error {
 	if errors.Is(err, syscall.ENOSPC) {
 		return fmt.Errorf("%v: %w: the inotify watch limit is too low, raise fs.inotify.max_user_watches", path, err)
 	}
@@ -326,10 +326,8 @@ func (t *Trigger) walkError(root, path string, d fs.DirEntry, err error) error {
 		Err(err).
 		Str("path", path).
 		Msg("Skipped directory")
-	if d != nil && d.IsDir() {
-		return filepath.SkipDir
-	}
-	return nil
+	// Below the root, only reading or watching a directory can fail.
+	return filepath.SkipDir
 }
 
 // getPathObject returns the watched path that contains name. If more than
