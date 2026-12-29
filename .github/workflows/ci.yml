@@ -91,6 +91,10 @@ jobs:
       - name: lint
         run: mise run lint
 
+      - name: Rapid property tests
+        if: github.event_name == 'pull_request'
+        run: mise run rapid
+
       # Use the exact base of the PR merge commit, even if master advances.
       - name: mutation tests
         if: github.event_name == 'pull_request'
