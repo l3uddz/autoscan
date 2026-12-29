@@ -18,6 +18,7 @@ import (
 )
 
 func TestShutdownFinishesOpenRequests(t *testing.T) {
+	logs := captureLogs(t)
 	started := make(chan struct{})
 	release := make(chan struct{})
 	srv := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -64,6 +65,9 @@ func TestShutdownFinishesOpenRequests(t *testing.T) {
 		t.Errorf("Open request failed: %v", err)
 	}
 	<-shutdownDone
+	if logs.Len() != 0 {
+		t.Errorf("clean shutdown logged a failure: %s", logs.String())
+	}
 }
 
 func TestShutdownStopsWaitingForProcessorAtDeadline(t *testing.T) {
@@ -233,4 +237,51 @@ func TestAddContextStopsAtDeadlineWhenDatabaseLocked(t *testing.T) {
 	if elapsed >= 2*time.Second {
 		t.Errorf("AddContext waited %v under a 150ms deadline (busy_timeout overrun)", elapsed)
 	}
+}
+
+func TestShutdownLimitsWaitForStuckWorkers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		shutdown(t.Context(), nil, make(chan struct{}))
+		if elapsed := time.Since(start); elapsed != 8*time.Second {
+			t.Errorf("shutdown waited %v, want 8s", elapsed)
+		}
+	})
+}
+
+func TestBackgroundStatsRecoverAfterReadError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := captureLogs(t)
+		proc, db := newRouterTestProcessor(t, processor.Config{})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if _, err := db.Exec("ALTER TABLE scan RENAME TO unavailable"); err != nil {
+			t.Fatal(err)
+		}
+		done := startBackground(ctx, proc, nil, time.Second)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if !strings.Contains(logs.String(), "Failed determining") || strings.Contains(logs.String(), `"remaining":`) {
+			t.Fatalf("failed query should only log an error: %s", logs.String())
+		}
+
+		logs.Reset()
+		if _, err := db.Exec("ALTER TABLE unavailable RENAME TO scan"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		cancel()
+		<-done
+		if !strings.Contains(logs.String(), `"remaining":0`) {
+			t.Errorf("missing stats after recovery: %s", logs.String())
+		}
+	})
+}
+
+func TestZeroStatsIntervalDisablesLogging(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		proc, _ := newRouterTestProcessor(t, processor.Config{})
+		<-startBackground(t.Context(), proc, nil, 0)
+	})
 }

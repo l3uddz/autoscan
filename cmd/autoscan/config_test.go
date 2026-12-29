@@ -10,6 +10,25 @@ import (
 	"time"
 )
 
+func TestRelativeBinaryInDeletedWorkingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Remove(dir); err != nil {
+		t.Skipf("cannot remove the working directory on this system: %v", err)
+	}
+	original := os.Args[0]
+	os.Args[0] = "./autoscan"
+	t.Cleanup(func() { os.Args[0] = original })
+
+	defer func() {
+		message, ok := recover().(string)
+		if !ok || !strings.HasPrefix(message, "getwd:") {
+			t.Errorf("expected a working directory error, got %q", message)
+		}
+	}()
+	getBinaryPath()
+}
+
 func TestDefaultConfigDirectoryUsesUserConfigDirWhenAvailable(t *testing.T) {
 	binDir := setBinaryPath(t)
 
@@ -91,18 +110,16 @@ func TestApplyDefaultPathsFillsOnlyEmptyPaths(t *testing.T) {
 		return configRoot, nil
 	})
 
-	config, database, logFile := "/config/config.yml", "", ""
-	applyDefaultPaths(&config, &database, &logFile)
-
 	dir := filepath.Join(configRoot, "autoscan")
-	if config != "/config/config.yml" {
-		t.Fatalf("expected config path to stay unchanged, got %s", config)
-	}
-	if want := filepath.Join(dir, "autoscan.db"); database != want {
-		t.Fatalf("expected database path %s, got %s", want, database)
-	}
-	if want := filepath.Join(dir, "activity.log"); logFile != want {
-		t.Fatalf("expected log path %s, got %s", want, logFile)
+	for _, tc := range []struct{ config, database, logFile, wantConfig, wantDB, wantLog string }{
+		{"/config", "", "", "/config", filepath.Join(dir, "autoscan.db"), filepath.Join(dir, "activity.log")},
+		{"", "/db", "/log", filepath.Join(dir, "config.yml"), "/db", "/log"},
+		{"/config", "/db", "", "/config", "/db", filepath.Join(dir, "activity.log")},
+	} {
+		applyDefaultPaths(&tc.config, &tc.database, &tc.logFile)
+		if tc.config != tc.wantConfig || tc.database != tc.wantDB || tc.logFile != tc.wantLog {
+			t.Errorf("unexpected paths: %+v", tc)
+		}
 	}
 }
 
@@ -274,6 +291,8 @@ func TestValidateConfig(t *testing.T) {
 
 	var testCases = []Test{
 		{Name: "Defaults", YAML: "{}"},
+		{Name: "Ephemeral port and zero delays", YAML: "port: 0\nminimum-age: 0\nscan-delay: 0\nscan-stats: 0\n"},
+		{Name: "Highest port", YAML: "port: 65535\n"},
 		{
 			Name: "One trigger without a name",
 			YAML: "triggers:\n  sonarr:\n    - priority: 1\n",

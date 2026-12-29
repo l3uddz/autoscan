@@ -327,3 +327,29 @@ func TestBuildTargetsIncludesSilo(t *testing.T) {
 		t.Errorf("buildTargets returned %v, want an error for silo-2", err)
 	}
 }
+
+func TestIncompleteCredentialsDoNotProtectStatus(t *testing.T) {
+	logs := captureLogs(t)
+	proc, _ := newRouterTestProcessor(t, processor.Config{})
+	router := mustRouter(t, config{Auth: authConfig{Username: "user"}}, proc)
+	requestProcessorStatus(t, router, http.StatusServiceUnavailable)
+	if strings.Contains(logs.String(), "Failed writing processor status") {
+		t.Errorf("successful status write logged an error: %s", logs.String())
+	}
+}
+
+func TestTargetIDsDistinguishRepeatedURLsWithoutCredentials(t *testing.T) {
+	server := plex.Config{URL: "http://user:secret@plex:32400"}
+	targets, err := newTargets("plex", []plex.Config{server, server}, plex.New)
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("newTargets returned %d targets and %v, want two targets", len(targets), err)
+	}
+	for i, target := range targets {
+		if strings.Contains(target.ID, "user") || strings.Contains(target.ID, "secret") {
+			t.Error("target ID contains credentials")
+		}
+		if !strings.HasPrefix(target.ID, "plex:plex:32400:") || !strings.HasSuffix(target.ID, fmt.Sprintf(":%d", i+1)) {
+			t.Errorf("target ID %q lacks the host or occurrence number", target.ID)
+		}
+	}
+}
