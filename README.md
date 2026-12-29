@@ -582,7 +582,7 @@ targets:
   Use the address of the Silo web interface, not the address of the Jellyfin compatibility server.
 - Token. Autoscan needs an admin API key of Silo. To create one, open the Silo web interface, go to Settings > API Keys, and add a key. The key starts with `sa_`. \
   Autoscan sends the key in the `Authorization: Bearer <token>` header. \
-  If the URL contains `user:password@` for a reverse proxy with Basic authentication, autoscan uses the `Authorization` header for the proxy. In that case, autoscan sends the key in the `token` query parameter. Autoscan masks both credentials in logs and error details, even when one contains the other. \
+  If the URL contains `user:password@` for a reverse proxy with Basic authentication, autoscan uses the `Authorization` header for the proxy. In that case, autoscan sends the key in the `token` query parameter. Autoscan masks both credentials in logs and error details, even when their values overlap. \
   If your proxy logs request URLs, configure it to remove the `token` parameter from its access log. Otherwise, the access log contains the key. To keep the key out of URLs, use a URL without `user:password@`, such as a direct internal Silo URL.
 - Rewrite. Silo can run in a Docker container instead of on the host OS. Autoscan can also run in a Docker container. In both cases, you must rewrite the paths. For more information, read the [rewriting section](#rewriting-paths).
 

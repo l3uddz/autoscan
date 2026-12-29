@@ -317,11 +317,31 @@ func (c *Client) RedactText(text string, token string) string {
 	if len(patterns) == 0 {
 		return text
 	}
-	// A shorter credential can be part of a longer one. Mask the longest
-	// match in the original text before any replacement can split it.
 	secrets := regexp.MustCompile(strings.Join(patterns, "|"))
 	secrets.Longest()
-	return secrets.ReplaceAllString(text, "xxxxx")
+	return maskCredentials(text, secrets)
+}
+
+// Search from the next rune after each match starts. Another credential
+// can start inside the match and continue past its end.
+func maskCredentials(text string, secrets *regexp.Regexp) string {
+	var masked strings.Builder
+	end := 0
+	for offset := 0; ; {
+		match := secrets.FindStringIndex(text[offset:])
+		if match == nil {
+			masked.WriteString(text[end:])
+			return masked.String()
+		}
+		start := offset + match[0]
+		if start >= end {
+			masked.WriteString(text[end:start])
+			masked.WriteString("xxxxx")
+		}
+		end = max(end, offset+match[1])
+		_, size := utf8.DecodeRuneInString(text[start:])
+		offset = start + size
+	}
 }
 
 // secretPattern matches secret in plain text and in a URL. A URL can encode

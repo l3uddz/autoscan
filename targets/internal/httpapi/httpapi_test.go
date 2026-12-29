@@ -193,6 +193,19 @@ func TestResponseErrorKeepsBodyOutOfMessage(t *testing.T) {
 	}
 }
 
+func TestRedactOverlappingCredentials(t *testing.T) {
+	c := mustNew(t, Config{BaseURL: "http://user:abcabcab@silo"})
+	for _, tc := range []struct{ text, want string }{
+		{"abcabcabc", "xxxxx"},
+		{"?q=%61bcab%63%61%62%63&n=1", "?q=xxxxx&n=1"},
+		{"abcabc", "xxxxxxxxxx"}, // Adjacent tokens do not overlap.
+	} {
+		if got := c.RedactText(tc.text, "abc"); got != tc.want {
+			t.Errorf("RedactText(%q) = %q, want %q", tc.text, got, tc.want)
+		}
+	}
+}
+
 func TestRedactText(t *testing.T) {
 	const token, password = "to+k.en", "p@ss/wö rd%"
 	proxied := mustNew(t, Config{BaseURL: "http://" + url.UserPassword("user", password).String() + "@silo"})

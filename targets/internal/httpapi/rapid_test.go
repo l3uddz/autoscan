@@ -43,8 +43,10 @@ func TestRapidHTTPFailureClassification(t *testing.T) {
 
 func TestRapidRedactCredentials(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		token := "key" + rapid.StringMatching(`[a-z0-9+.%& /é]{1,8}`).Draw(t, "token suffix")
-		password := rapid.SampledFrom([]string{"pw/" + token, token + "/pw", "private"}).Draw(t, "password")
+		suffix := rapid.StringMatching(`[a-z0-9+.%& /é]{1,8}`).Draw(t, "token suffix")
+		token := "key" + suffix
+		password := rapid.SampledFrom([]string{"pw/" + token, token + "/pw", "private", suffix + "/pw"}).Draw(t, "password")
+		overlap := password == suffix+"/pw"
 		if rapid.Bool().Draw(t, "swap") {
 			token, password = password, token
 		}
@@ -56,6 +58,12 @@ func TestRapidRedactCredentials(t *testing.T) {
 		detail := token + " | " + password + " | " + url.QueryEscape(token) + " | " + url.PathEscape(password)
 		if got := c.RedactText(detail, token); got != "xxxxx | xxxxx | xxxxx | xxxxx" {
 			t.Fatalf("redacted response %q", got)
+		}
+		if overlap {
+			joined := "key" + suffix + "/pw"
+			if got := c.RedactText(joined+" | "+url.QueryEscape(joined), token); got != "xxxxx | xxxxx" {
+				t.Fatalf("redacted overlap %q", got)
+			}
 		}
 	})
 }
