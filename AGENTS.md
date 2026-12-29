@@ -103,6 +103,12 @@ mise run mutation
 commit those changes with the change that caused them. If `go mod tidy`
 changes the committed files, CI fails.
 
+`mise run test` includes Rapid property tests. To try more paths, run
+`go test ./triggers/webhook -count=1 -run TestFileFolderKeepsWindowsParent -rapid.checks=10000`.
+Replay a failure with the `-rapid.seed` from its output. Keep a fixed example
+for each confirmed bug. Gremlins uses a fixed seed and disables failure file
+writes so that intentional mutations leave no examples behind.
+
 `mise run lint` runs golangci-lint with the configuration in `.golangci.yml`
 and checks for unreachable production functions with `deadcode ./cmd/autoscan`.
 A lint failure fails the `build` job.
