@@ -43,13 +43,16 @@ func (idx *watchIndex) watch(watcher *fsnotify.Watcher, clean string) error {
 }
 
 func (idx *watchIndex) evictStaleLocked(watcher *fsnotify.Watcher, clean string, id fileID) {
-	if existing, ok := idx.watched[clean]; ok && existing.hasID && existing.id != id {
+	if existing := idx.watched[clean]; existing.hasID && existing.id != id {
 		idx.deleteLocked(clean)
 		_ = watcher.Remove(clean)
 	}
 
 	oldPath, ok := idx.watchedByID[id]
-	if !ok || oldPath == clean {
+	if !ok {
+		return
+	}
+	if oldPath == clean {
 		return
 	}
 	if curID, curOK := statFileID(oldPath); curOK && curID == id {
@@ -66,9 +69,7 @@ func (idx *watchIndex) addLocked(clean string, id fileID, hasID bool) {
 		idx.watchedSubtrees = make(map[string]int)
 	}
 	prev, exists := idx.watched[clean]
-	if exists && prev.hasID && idx.watchedByID[prev.id] == clean {
-		delete(idx.watchedByID, prev.id)
-	}
+	idx.forgetID(clean, prev)
 	idx.watched[clean] = watchEntry{id: id, hasID: hasID}
 	if hasID {
 		if _, owned := idx.watchedByID[id]; !owned {
@@ -86,10 +87,15 @@ func (idx *watchIndex) deleteLocked(clean string) {
 		return
 	}
 	delete(idx.watched, clean)
+	idx.forgetID(clean, entry)
+	idx.adjustSubtreeCounts(clean, -1)
+}
+
+// Another path can still own this ID when clean is an alias.
+func (idx *watchIndex) forgetID(clean string, entry watchEntry) {
 	if entry.hasID && idx.watchedByID[entry.id] == clean {
 		delete(idx.watchedByID, entry.id)
 	}
-	idx.adjustSubtreeCounts(clean, -1)
 }
 
 func (idx *watchIndex) adjustSubtreeCounts(dir string, delta int) {

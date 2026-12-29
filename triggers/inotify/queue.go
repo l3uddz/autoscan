@@ -133,14 +133,13 @@ func (q *queue) flush(ctx context.Context) {
 	defer cancel()
 
 	var err error
-	for flushCtx.Err() == nil && time.Now().Before(deadline) {
+	for time.Now().Before(deadline) {
 		if err = q.callback(flushCtx, scans...); err == nil {
 			q.clearFlushed(scans)
 			return
 		}
-		if !waitForRetry(flushCtx, flushRetryDelay) {
-			break
-		}
+		// The shutdown deadline is the only cancellation of flushCtx.
+		time.Sleep(min(flushRetryDelay, time.Until(deadline)))
 	}
 	q.log.Error().
 		Err(err).
@@ -148,55 +147,40 @@ func (q *queue) flush(ctx context.Context) {
 		Msg("Failed flushing pending scans to processor during shutdown")
 }
 
-func waitForRetry(ctx context.Context, delay time.Duration) bool {
-	if ctx.Err() != nil {
-		return false
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return ctx.Err() == nil
-	}
-}
-
 func (q *queue) process(ctx context.Context) {
 	for path, scan := range q.scans {
 		if ctx.Err() != nil {
 			return
 		}
-		now := time.Now()
-		if now.Before(scan.readyAt) {
-			continue
+		if now := time.Now(); !now.Before(scan.readyAt) {
+			q.send(ctx, path, scan, now)
 		}
+	}
+}
 
-		err := q.callback(ctx, autoscan.Scan{
-			Folder:   filepath.Clean(path),
-			Priority: q.priority,
-			Time:     now,
-		})
-
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			scan.retryDelay = min(queueRetryMax, max(queueRetryMin, 2*scan.retryDelay))
-			scan.readyAt = time.Now().Add(scan.retryDelay)
-			q.scans[path] = scan
-			q.log.Error().
-				Err(err).
-				Str("path", path).
-				Dur("retry_delay", scan.retryDelay).
-				Msg("Failed moving scan to processor, will retry")
-			continue
-		}
-
+func (q *queue) send(ctx context.Context, path string, scan pendingScan, now time.Time) {
+	err := q.callback(ctx, autoscan.Scan{
+		Folder:   filepath.Clean(path),
+		Priority: q.priority,
+		Time:     now,
+	})
+	if err == nil {
 		delete(q.scans, path)
 		q.log.Info().
 			Str("path", path).
 			Msg("Scan moved to processor")
+		return
 	}
+	if ctx.Err() != nil {
+		return
+	}
+
+	scan.retryDelay = min(queueRetryMax, max(queueRetryMin, 2*scan.retryDelay))
+	scan.readyAt = time.Now().Add(scan.retryDelay)
+	q.scans[path] = scan
+	q.log.Error().
+		Err(err).
+		Str("path", path).
+		Dur("retry_delay", scan.retryDelay).
+		Msg("Failed moving scan to processor, will retry")
 }

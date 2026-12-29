@@ -3,6 +3,7 @@
 package inotify
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -378,6 +380,8 @@ func TestTriggerRunStopsOnCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var logs bytes.Buffer
+	trigger.log = zerolog.New(zerolog.SyncWriter(&logs))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -394,6 +398,9 @@ func TestTriggerRunStopsOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Trigger.Run did not exit after context cancellation")
+	}
+	if strings.Contains(logs.String(), "Failed closing filesystem watcher") {
+		t.Errorf("Normal shutdown reported a watcher failure: %s", logs.String())
 	}
 }
 
@@ -450,6 +457,9 @@ func TestRemoveWatchedBelowSkipsUntrackedFilesAndCleansDescendants(t *testing.T)
 
 	// Removing a watched directory removes it and its descendants, leaving root.
 	trigger.removeWatchedBelow(show)
+	if _, exists := trigger.watches.watchedSubtrees[show]; exists || trigger.watches.watchedSubtrees[root] != 2 {
+		t.Errorf("Watch counts after subtree removal = %v", trigger.watches.watchedSubtrees)
+	}
 	assertWatched(t, trigger, root, gapChild)
 	for _, name := range trigger.watcher.WatchList() {
 		if isWithin(name, show) {
@@ -652,6 +662,8 @@ func TestDestinationWatchedBeforeSourceCleanupStaysWatched(t *testing.T) {
 	dstShow := filepath.Join(dstRoot, "Show")
 	dstSeason := filepath.Join(dstShow, "Season 1")
 	rename(t, srcShow, dstShow)
+	// The source name may already have been reused by another directory.
+	mkdirAll(t, srcShow)
 
 	// Watch the destination tree BEFORE source rename cleanup runs. Without
 	// evicting the stale inode watch first, fsnotify keeps the watch under the
@@ -742,5 +754,72 @@ func TestTriggerRunFlushesPendingScansOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Trigger.Run did not exit after cancel")
+	}
+}
+
+func TestRemovedFileScansItsParent(t *testing.T) {
+	root := t.TempDir()
+	d := newWatchingDaemon(t, root)
+	folder, ok := d.scanPath(t.Context(), fsnotify.Event{Name: filepath.Join(root, "movie.mkv"), Op: fsnotify.Remove})
+	if !ok || folder != root {
+		t.Errorf("scanPath = %q, %v, want a scan of %q", folder, ok, root)
+	}
+}
+
+func TestCreateReportsWalkFailureUnlessStopping(t *testing.T) {
+	root := t.TempDir()
+	d := newTestTrigger(t, root)
+	var logs bytes.Buffer
+	d.log = zerolog.New(&logs)
+	d.walkDir = func(string, fs.WalkDirFunc) error { return fs.ErrPermission }
+	d.handleCreate(t.Context(), root)
+	if !strings.Contains(logs.String(), fs.ErrPermission.Error()) {
+		t.Errorf("Missing walk error in %q", logs.String())
+	}
+
+	logs.Reset()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	d.handleCreate(ctx, root)
+	if logs.Len() != 0 {
+		t.Errorf("Unexpected walk error during shutdown: %s", logs.String())
+	}
+}
+
+func TestWatchIndexKeepsTheOriginalOwnerOfAnAlias(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	d := newWatchingDaemon(t, root)
+	id, ok := statFileID(root)
+	if !ok {
+		t.Fatal("missing directory ID")
+	}
+	if err := d.watchDir(alias); err != nil {
+		t.Fatal(err)
+	}
+	if owner := d.watches.watchedByID[id]; owner != root {
+		t.Fatalf("alias displaced the original owner %q with %q", root, owner)
+	}
+	d.removeWatchedBelow(alias)
+	if owner := d.watches.watchedByID[id]; owner != root {
+		t.Fatalf("removing the alias lost the original watch, owner = %q", owner)
+	}
+}
+
+func TestWatchIndexEvictsOnlyReplacedDirectories(t *testing.T) {
+	root := t.TempDir()
+	d := newWatchingDaemon(t, root)
+	for _, dir := range []string{root, t.TempDir()} {
+		id, ok := statFileID(dir)
+		if !ok {
+			t.Fatal("missing directory ID")
+		}
+		d.watches.evictStaleLocked(d.watcher, root, id)
+		if got := slices.Contains(d.watcher.WatchList(), root); got != (dir == root) {
+			t.Errorf("after checking %q, watch on %q present = %v", dir, root, got)
+		}
 	}
 }

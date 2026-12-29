@@ -78,13 +78,21 @@ func TestRootLostDuringSetupIsWatchedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = watcher.Close() })
-	trigger := &Trigger{log: zerolog.Nop(), watcher: watcher, paths: []*path{{Path: "/mnt/tv"}}}
+	nested := &path{Path: "/mnt/tv/show"}
+	nested.watching.Store(true)
+	trigger := &Trigger{log: zerolog.Nop(), watcher: watcher, paths: []*path{{Path: "/mnt/tv"}, nested}}
 	p := trigger.paths[0]
 
 	// The walk starts, then the root is removed before the walk marks the
 	// path as watched.
 	losses := p.losses.Load()
-	trigger.rewatchLostRoot(fsnotify.Event{Name: "/mnt/tv", Op: fsnotify.Remove}, func(*path) {})
+	var restarted []*path
+	trigger.rewatchLostRoot(fsnotify.Event{Name: "/mnt/tv", Op: fsnotify.Remove}, func(p *path) {
+		restarted = append(restarted, p)
+	})
+	if len(restarted) != 1 || restarted[0] != nested {
+		t.Fatal("only the previously watched nested root should restart immediately")
+	}
 
 	p.watching.Store(true)
 	watched, again := checkRootLoss(p, losses)

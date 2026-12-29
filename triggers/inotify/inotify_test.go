@@ -55,6 +55,12 @@ func TestGetPathObject(t *testing.T) {
 			WantPath: "/mnt/tv",
 		},
 		{
+			Name:     "The first rule wins when two paths name the same directory",
+			Paths:    []string{"/mnt/tv/", "/mnt/tv"},
+			Event:    "/mnt/tv/Show",
+			WantPath: "/mnt/tv/",
+		},
+		{
 			Name:     "Matches a watched path with a trailing slash",
 			Paths:    []string{"/mnt/tv/"},
 			Event:    "/mnt/tv/Show/episode.mkv",
