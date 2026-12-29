@@ -9,7 +9,7 @@ import (
 
 // Splitting a file path between the base folder and the relative file at
 // any directory boundary must give the same parent.
-func TestFileFolderKeepsWindowsParent(t *testing.T) {
+func TestRapidFileFolderKeepsWindowsParent(t *testing.T) {
 	roots := rapid.SampledFrom([]string{
 		`C:\`, "C:/", `\\nas\TV\`, `\\nas/TV/`,
 		`\\?\C:\`, `\\?\C:/`, `\\.\D:\`, `\\?\UNC\nas\TV\`, `\\?\UNC/nas/TV/`,
@@ -28,6 +28,22 @@ func TestFileFolderKeepsWindowsParent(t *testing.T) {
 		want := root + strings.Join(dirs, sep)
 		if got := FileFolder(base, relative); got != want {
 			t.Fatalf("FileFolder(%q, %q) = %q, want %q", base, relative, got, want)
+		}
+	})
+}
+
+func TestRapidCleanCannotEscapeVolume(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		volume := rapid.SampledFrom([]string{"/", "C:/", `D:\`, `\\srv\share`, `\\?\UNC\srv\share`, `\\?\D:\`}).Draw(t, "volume")
+		sep := "/"
+		if strings.Contains(volume, `\`) {
+			sep = `\`
+		}
+		dirs := rapid.SliceOfN(rapid.SampledFrom([]string{"season", "A", "映画", ".", "..", ""}), 0, 16).Draw(t, "folders")
+		// More ascents than directories must leave the file at the volume root.
+		file := volume + sep + strings.Join(dirs, sep) + strings.Repeat(sep+"..", len(dirs)+1) + sep + "episode.mkv"
+		if got := ParentFolder(file); got != volume {
+			t.Fatalf("parent of %q = %q, want %q", file, got, volume)
 		}
 	})
 }
