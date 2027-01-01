@@ -24,23 +24,28 @@ import (
 	"github.com/l3uddz/autoscan/triggers/webhook"
 )
 
+// authConfig holds optional HTTP Basic authentication credentials for webhook triggers.
 type authConfig struct {
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
 }
 
+// enabled reports whether both username and password are set.
 func (a authConfig) enabled() bool {
 	return a.Username != "" && a.Password != ""
 }
 
+// empty reports whether neither username nor password is set.
 func (a authConfig) empty() bool {
 	return a == (authConfig{})
 }
 
+// incomplete reports whether exactly one of username or password is set.
 func (a authConfig) incomplete() bool {
 	return (a.Username == "") != (a.Password == "")
 }
 
+// userConfigDirFunc resolves the user configuration directory and is replaceable in tests.
 var userConfigDirFunc = os.UserConfigDir
 
 // configFileName is the name of the config file in the default config
@@ -107,6 +112,8 @@ func findConfigDirectory(usable func(dir string) bool) string {
 	return bcd
 }
 
+// getBinaryPath returns the absolute directory derived from os.Args[0],
+// resolving to the working directory when os.Args[0] has no directory or Abs fails.
 func getBinaryPath() string {
 	// get current binary path
 	dir, err := filepath.Abs(filepath.Dir(os.Args[0]))
@@ -198,6 +205,7 @@ func waitForConfig(path string, interval time.Duration) (*os.File, error) {
 // with yaml.v2 configurations.
 type yamlDuration time.Duration
 
+// UnmarshalYAML decodes a duration from either a Go duration string or a numeric nanosecond scalar.
 func (d *yamlDuration) UnmarshalYAML(value *yaml.Node) error {
 	if value.Kind != yaml.ScalarNode {
 		return fmt.Errorf("line %d: cannot unmarshal %s into time.Duration", value.Line, value.ShortTag())
@@ -244,6 +252,7 @@ func decodeConfig(r io.Reader) (config, error) {
 	return c, nil
 }
 
+// applyConfigDefaults fills default values for top-level config keys absent from fields.
 func applyConfigDefaults(c *config, fields map[string]yaml.Node) {
 	if _, ok := fields["minimum-age"]; !ok {
 		c.MinimumAge = yamlDuration(10 * time.Minute)
@@ -285,6 +294,7 @@ func validateConfig(c config) (warnings []string, err error) {
 	return warnings, errors.Join(errs...)
 }
 
+// durationWarnings returns warnings for negative duration settings in c.
 func durationWarnings(c config) []string {
 	var warnings []string
 	for _, d := range []struct {
@@ -303,6 +313,7 @@ func durationWarnings(c config) []string {
 	return warnings
 }
 
+// triggerTargetWarnings returns warnings for empty inotify triggers and partial autoscan target credentials.
 func triggerTargetWarnings(c config) []string {
 	var warnings []string
 	for i, t := range c.Triggers.Inotify {
@@ -318,11 +329,13 @@ func triggerTargetWarnings(c config) []string {
 	return warnings
 }
 
+// webhookTriggerGroup pairs a webhook trigger type name with its configured instances.
 type webhookTriggerGroup struct {
 	kind    string
 	configs []webhook.Config
 }
 
+// webhookTriggers returns all configured -arr webhook trigger groups.
 func (c config) webhookTriggers() []webhookTriggerGroup {
 	return []webhookTriggerGroup{
 		{"lidarr", c.Triggers.Lidarr},
@@ -357,11 +370,13 @@ func checkTriggerNames(c config) []error {
 	return errs
 }
 
+// verbosityOption pairs a trigger or target label with its configured verbosity value.
 type verbosityOption struct {
 	owner     string
 	verbosity string
 }
 
+// collectVerbosity appends a verbosityOption for each element of configs labeled as "<kind>-<1-based index>".
 func collectVerbosity[T any](dst []verbosityOption, kind string, configs []T, get func(T) string) []verbosityOption {
 	for i, cfg := range configs {
 		dst = append(dst, verbosityOption{fmt.Sprintf("%s-%d", kind, i+1), get(cfg)})

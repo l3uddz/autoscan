@@ -10,6 +10,8 @@ import (
 	"github.com/l3uddz/autoscan/triggers/webhook"
 )
 
+// TestRapidWebhookFoldersMatchLibraryBoundaries verifies webhook-derived folders match root and child libraries across
+// Unix, Windows, and UNC roots without matching sibling prefixes.
 func TestRapidWebhookFoldersMatchLibraryBoundaries(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		root := rapid.SampledFrom([]string{"/", "D:/", `D:\`, `\\server/`, `\\server\`, `\\?\UNC/nas/`}).Draw(t, "root")

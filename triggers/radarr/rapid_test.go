@@ -16,9 +16,13 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// batchRename is the embedded Radarr Rename webhook JSON template used by Rapid tests.
+//
 //go:embed testdata/batch-rename.json.tmpl
 var batchRename string
 
+// TestRapidRenameScansEachOldAndNewFolderOnce verifies Radarr Rename events emit the movie folder and each distinct
+// previous folder exactly once.
 func TestRapidRenameScansEachOldAndNewFolderOnce(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		old := rapid.SliceOfN(rapid.SampledFrom([]string{"/Old", "/New", "/New/Extras", "/西部"}), 0, 10).Draw(t, "previous folders")

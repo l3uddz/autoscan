@@ -18,6 +18,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestHandler verifies webhook status codes, folder rewriting, deduplication, relative-path rejection, and timestamp consistency.
 func TestHandler(t *testing.T) {
 	rewrites := []autoscan.Rewrite{
 		{From: "^/data/drop$", To: ""},
@@ -134,6 +135,8 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+// TestHandlerDetachesRequestCancellation verifies the processor callback receives a non-canceled context even if the HTTP
+// request context is already canceled.
 func TestHandlerDetachesRequestCancellation(t *testing.T) {
 	parse := func(*http.Request) (Event, error) {
 		return Event{Type: "Download", Folders: []string{"/mnt/tv/Show"}}, nil
@@ -169,6 +172,7 @@ func TestHandlerDetachesRequestCancellation(t *testing.T) {
 	}
 }
 
+// TestHandlerVerbosity verifies per-trigger verbosity overrides or falls back to the request logger level.
 func TestHandlerVerbosity(t *testing.T) {
 	type Test struct {
 		Name      string
@@ -235,6 +239,7 @@ func TestHandlerVerbosity(t *testing.T) {
 	}
 }
 
+// TestDecodeJSONReturnsDecodeError verifies DecodeJSON fails on malformed JSON payloads.
 func TestDecodeJSONReturnsDecodeError(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{"))
 	var v struct{}
@@ -248,6 +253,7 @@ func jsonString(n int) string {
 	return `"` + strings.Repeat("a", n-2) + `"`
 }
 
+// TestDecodeJSONBodyLimit verifies DecodeJSON accepts payloads up to maxBodyBytes and returns *http.MaxBytesError above it.
 func TestDecodeJSONBodyLimit(t *testing.T) {
 	t.Run("Decodes a body at the limit", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(jsonString(maxBodyBytes)))
@@ -294,6 +300,7 @@ func TestDecodeJSONBodyLimit(t *testing.T) {
 	}
 }
 
+// TestHandlerRejectsOversizedBody verifies oversized webhook bodies return HTTP 400 without invoking callback.
 func TestHandlerRejectsOversizedBody(t *testing.T) {
 	parse := func(r *http.Request) (Event, error) {
 		var v string
@@ -318,6 +325,7 @@ func TestHandlerRejectsOversizedBody(t *testing.T) {
 	}
 }
 
+// TestFileEvent verifies FileEvent extracts parent folders for Download events, rejects empty downloads, and ignores Grab.
 func TestFileEvent(t *testing.T) {
 	files := []File{{Path: "/music/Artist/Album/CD 01/01.flac"}, {Path: "/music/Artist/Album/CD 02/01.flac"}}
 
@@ -338,6 +346,7 @@ func TestFileEvent(t *testing.T) {
 	}
 }
 
+// TestCleanFolder verifies CleanFolder normalizes Unix, Windows drive, UNC, and device paths while keeping separators.
 func TestCleanFolder(t *testing.T) {
 	for dir, want := range map[string]string{
 		"/Movies/Show/":                    "/Movies/Show",
@@ -382,6 +391,7 @@ func TestCleanFolder(t *testing.T) {
 	}
 }
 
+// TestParentFolder verifies ParentFolder extracts cleaned parent directories across Unix, drive, UNC, and device roots.
 func TestParentFolder(t *testing.T) {
 	for file, want := range map[string]string{
 		"/TV/Show/Season 1/episode.mkv":         "/TV/Show/Season 1",
@@ -420,6 +430,7 @@ func TestParentFolder(t *testing.T) {
 	}
 }
 
+// TestFileFolder verifies FileFolder joins relative file paths onto Unix and Windows bases while preserving separators.
 func TestFileFolder(t *testing.T) {
 	for _, tc := range []struct {
 		base, relative, want string
@@ -454,6 +465,7 @@ func TestFileFolder(t *testing.T) {
 	}
 }
 
+// TestFileEventFindsWindowsFolders verifies FileEvent extracts Windows parent directories from backslash-separated file paths.
 func TestFileEventFindsWindowsFolders(t *testing.T) {
 	event, err := FileEvent("Download", []File{{Path: `C:\Music\Artist\Album\01.flac`}})
 	if err != nil {

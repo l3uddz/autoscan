@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestRelativeBinaryInDeletedWorkingDirectory verifies getBinaryPath panics with a getwd error when invoked with a
+// relative argv[0] from a deleted directory.
 func TestRelativeBinaryInDeletedWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -29,6 +31,8 @@ func TestRelativeBinaryInDeletedWorkingDirectory(t *testing.T) {
 	getBinaryPath()
 }
 
+// TestDefaultConfigDirectoryUsesUserConfigDirWhenAvailable verifies defaultConfigDirectory creates the autoscan
+// subdirectory under the user config dir with mode 0700.
 func TestDefaultConfigDirectoryUsesUserConfigDirWhenAvailable(t *testing.T) {
 	binDir := setBinaryPath(t)
 
@@ -57,6 +61,8 @@ func TestDefaultConfigDirectoryUsesUserConfigDirWhenAvailable(t *testing.T) {
 	}
 }
 
+// TestDefaultConfigDirectoryFallsBackWhenUserConfigDirUnavailable verifies defaultConfigDirectory falls back to the
+// binary directory when userConfigDirFunc fails.
 func TestDefaultConfigDirectoryFallsBackWhenUserConfigDirUnavailable(t *testing.T) {
 	expected := setBinaryPath(t)
 
@@ -70,6 +76,8 @@ func TestDefaultConfigDirectoryFallsBackWhenUserConfigDirUnavailable(t *testing.
 	}
 }
 
+// TestDefaultConfigDirectoryFallsBackWhenConfigDirCannotBeCreated verifies defaultConfigDirectory falls back to the
+// binary directory when creating the user config directory fails.
 func TestDefaultConfigDirectoryFallsBackWhenConfigDirCannotBeCreated(t *testing.T) {
 	expected := setBinaryPath(t)
 
@@ -88,6 +96,8 @@ func TestDefaultConfigDirectoryFallsBackWhenConfigDirCannotBeCreated(t *testing.
 	}
 }
 
+// TestApplyDefaultPathsSkipsConfigDirWhenAllPathsSet verifies applyDefaultPaths does not resolve the user config
+// directory when config, database, and log paths are already populated.
 func TestApplyDefaultPathsSkipsConfigDirWhenAllPathsSet(t *testing.T) {
 	stubUserConfigDir(t, func() (string, error) {
 		t.Fatal("resolved the user config directory although all paths are set")
@@ -102,6 +112,8 @@ func TestApplyDefaultPathsSkipsConfigDirWhenAllPathsSet(t *testing.T) {
 	}
 }
 
+// TestApplyDefaultPathsFillsOnlyEmptyPaths verifies applyDefaultPaths fills only empty path arguments and leaves
+// populated ones untouched.
 func TestApplyDefaultPathsFillsOnlyEmptyPaths(t *testing.T) {
 	setBinaryPath(t)
 
@@ -123,6 +135,7 @@ func TestApplyDefaultPathsFillsOnlyEmptyPaths(t *testing.T) {
 	}
 }
 
+// TestDecodeConfigKeepsDefaultsForUnsetKeys verifies decodeConfig applies default values to omitted top-level keys.
 func TestDecodeConfigKeepsDefaultsForUnsetKeys(t *testing.T) {
 	c, err := decodeConfig(strings.NewReader("port: 4040\nscan-delay: 1s\n"))
 	if err != nil {
@@ -137,6 +150,8 @@ func TestDecodeConfigKeepsDefaultsForUnsetKeys(t *testing.T) {
 	}
 }
 
+// TestDecodeConfigAcceptsNumericDurations verifies decodeConfig accepts bare nanosecond integers and rejects invalid
+// duration values.
 func TestDecodeConfigAcceptsNumericDurations(t *testing.T) {
 	c, err := decodeConfig(strings.NewReader("minimum-age: 0\nscan-delay: 5000000000\nscan-stats: 0\n"))
 	if err != nil {
@@ -154,6 +169,7 @@ func TestDecodeConfigAcceptsNumericDurations(t *testing.T) {
 	}
 }
 
+// TestDecodeConfigZeroesExplicitNulls verifies explicit YAML nulls keep zero values rather than applying defaults.
 func TestDecodeConfigZeroesExplicitNulls(t *testing.T) {
 	const input = "minimum-age: null\nscan-delay: ~\nscan-stats:\nport: null\nhost: null\n"
 	c, err := decodeConfig(strings.NewReader(input))
@@ -172,6 +188,7 @@ func TestDecodeConfigZeroesExplicitNulls(t *testing.T) {
 	}
 }
 
+// TestDecodeConfigResolvesMergedNulls verifies YAML merge keys and aliases preserve null-vs-default precedence.
 func TestDecodeConfigResolvesMergedNulls(t *testing.T) {
 	t.Run("Merged nulls zero defaults while omitted keys keep defaults", func(t *testing.T) {
 		c, err := decodeConfig(strings.NewReader("<<: {port: null, scan-stats: null}\n"))
@@ -243,18 +260,21 @@ func TestDecodeConfigResolvesMergedNulls(t *testing.T) {
 	})
 }
 
+// TestDecodeConfigRejectsUnknownKey verifies KnownFields decoding rejects unrecognized configuration keys.
 func TestDecodeConfigRejectsUnknownKey(t *testing.T) {
 	if _, err := decodeConfig(strings.NewReader("prot: 4040\n")); err == nil {
 		t.Fatal("decodeConfig returned nil error for an unknown key")
 	}
 }
 
+// TestDecodeConfigRejectsDuplicateKey verifies YAML decoding rejects duplicate top-level keys.
 func TestDecodeConfigRejectsDuplicateKey(t *testing.T) {
 	if _, err := decodeConfig(strings.NewReader("port: 3030\nport: 4040\n")); err == nil {
 		t.Fatal("decodeConfig returned nil error for a duplicate key")
 	}
 }
 
+// stubUserConfigDir temporarily replaces userConfigDirFunc for the duration of t.
 func stubUserConfigDir(t *testing.T, fn func() (string, error)) {
 	t.Helper()
 	original := userConfigDirFunc
@@ -264,6 +284,7 @@ func stubUserConfigDir(t *testing.T, fn func() (string, error)) {
 	})
 }
 
+// setBinaryPath creates a temporary bin directory, points os.Args[0] into it for t, and returns the directory path.
 func setBinaryPath(t *testing.T) string {
 	t.Helper()
 	tmp := t.TempDir()
@@ -281,6 +302,7 @@ func setBinaryPath(t *testing.T) string {
 	return binDir
 }
 
+// TestValidateConfig verifies validation errors and warnings across host, port, trigger names, durations, and auth.
 func TestValidateConfig(t *testing.T) {
 	type Test struct {
 		Name         string

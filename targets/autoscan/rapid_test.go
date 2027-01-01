@@ -12,6 +12,8 @@ import (
 	"github.com/l3uddz/autoscan/triggers/manual"
 )
 
+// TestRapidForwardToManualTrigger verifies forwarded scans preserve rewritten Unicode and query-special folder names
+// end-to-end through the manual trigger.
 func TestRapidForwardToManualTrigger(t *testing.T) {
 	received := make(chan string, 1)
 	h, err := manual.New(manual.Config{}, func(_ context.Context, scans ...autoscan.Scan) error {

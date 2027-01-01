@@ -13,6 +13,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// cpuTime returns the process's combined user and system CPU time via getrusage.
 func cpuTime(t *testing.T) time.Duration {
 	t.Helper()
 
@@ -24,6 +25,7 @@ func cpuTime(t *testing.T) time.Duration {
 	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
 }
 
+// TestQueueIdlesWhileScanWaits verifies the queue worker does not busy-spin while waiting for queueDelay.
 func TestQueueIdlesWhileScanWaits(t *testing.T) {
 	q := newQueue(t.Context(), func(context.Context, ...autoscan.Scan) error { return nil }, zerolog.Nop(), 0)
 	defer q.stop()

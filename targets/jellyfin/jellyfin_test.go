@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// TestNewDoesNotLogURLPassword verifies successful Jellyfin initialization logs redacted URLs without the proxy password.
 func TestNewDoesNotLogURLPassword(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("[]"))
@@ -35,6 +36,7 @@ func TestNewDoesNotLogURLPassword(t *testing.T) {
 	}
 }
 
+// TestFailedRequestDoesNotLogURLPasswordOrToken verifies failed Jellyfin trace logs redact both proxy passwords and ApiKey tokens.
 func TestFailedRequestDoesNotLogURLPasswordOrToken(t *testing.T) {
 	const token = "0123456789abcdef"
 

@@ -11,6 +11,8 @@ import (
 	"pgregory.net/rapid"
 )
 
+// TestRapidTokenSurvivesProxyAuthentication verifies generated tokens and fixed proxy credentials survive URL and
+// header encoding intact on System/Info requests.
 func TestRapidTokenSurvivesProxyAuthentication(t *testing.T) {
 	var received atomic.Pointer[http.Request]
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {

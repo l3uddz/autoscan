@@ -8,11 +8,13 @@ import (
 	"time"
 )
 
+// retryState holds a target's current backoff delay and next scheduled retry timestamp.
 type retryState struct {
 	delay time.Duration
 	next  time.Time
 }
 
+// marshalTargetIDs validates unique non-empty target IDs and returns them encoded as a JSON string array.
 func marshalTargetIDs(targets []Target) (string, error) {
 	ids := make([]string, len(targets))
 	seen := make(map[string]bool, len(targets))
@@ -30,6 +32,7 @@ func marshalTargetIDs(targets []Target) (string, error) {
 	return string(configured), nil
 }
 
+// configureTargets reconciles scan_target and scan_delivery rows with the active target list.
 func (store *datastore) configureTargets(targets []Target) error {
 	configured, err := marshalTargetIDs(targets)
 	if err != nil {
@@ -80,6 +83,7 @@ func (store *datastore) configureTargets(targets []Target) error {
 	return tx.Commit()
 }
 
+// retry loads the persisted backoff delay and next retry timestamp for target.
 func (store *datastore) retry(ctx context.Context, target string) (retryState, error) {
 	var retry retryState
 	var next int64
@@ -90,6 +94,7 @@ func (store *datastore) retry(ctx context.Context, target string) (retryState, e
 	return retry, err
 }
 
+// recordFailure persists a target's backoff delay, next retry timestamp, and last error message.
 func (store *datastore) recordFailure(ctx context.Context, target string, delay time.Duration, next time.Time, message string) error {
 	_, err := store.db.ExecContext(ctx, `
 		UPDATE scan_target SET retry_delay = ?, next_retry = ?, last_error = ? WHERE id = ?
@@ -177,6 +182,7 @@ func (store *datastore) removeDelivery(ctx context.Context, target string, scan 
 	return deliveryResult{removed: removed > 0, scans: scans}, tx.Commit()
 }
 
+// targetStatuses reads the error, retry time, and pending delivery count for every configured target.
 func targetStatuses(ctx context.Context, tx *sql.Tx) ([]TargetStatus, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, last_error, next_retry,
@@ -201,6 +207,7 @@ func targetStatuses(ctx context.Context, tx *sql.Tx) ([]TargetStatus, error) {
 	return statuses, rows.Err()
 }
 
+// retryTime converts a stored Unix nanosecond timestamp into UTC, returning the zero time for 0.
 func retryTime(unixNano int64) time.Time {
 	if unixNano == 0 {
 		return time.Time{}

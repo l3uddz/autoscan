@@ -13,6 +13,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestRapidManualBatchIsAtomic verifies any invalid dir rejects the entire batch with HTTP 400 and queues nothing, while
+// valid batches deduplicate cleaned, rewritten folders with the configured priority.
 func TestRapidManualBatchIsAtomic(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		names := rapid.SliceOfN(rapid.SampledFrom([]string{"A + B", "A&B", "?next=2", "秋", "100%"}), 1, 8).Draw(t, "names")

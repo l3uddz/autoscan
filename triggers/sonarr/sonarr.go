@@ -9,6 +9,7 @@ import (
 	"github.com/l3uddz/autoscan/triggers/webhook"
 )
 
+// Config is the webhook configuration for a Sonarr trigger.
 type Config = webhook.Config
 
 // New returns the HTTP handler for Sonarr webhooks. It sends the scans to
@@ -17,12 +18,14 @@ func New(c Config, callback autoscan.ProcessorFunc) (http.Handler, error) {
 	return webhook.New(c, parse, callback)
 }
 
+// renamedEpisodeFile represents one entry in Sonarr's renamedEpisodeFiles array.
 type renamedEpisodeFile struct {
 	// use PreviousPath as the Series.Path might have changed.
 	PreviousPath string
 	RelativePath string
 }
 
+// sonarrEvent is the subset of a Sonarr webhook JSON payload needed to derive scan folders.
 type sonarrEvent struct {
 	Type string `json:"eventType"`
 
@@ -37,6 +40,7 @@ type sonarrEvent struct {
 	RenamedFiles []renamedEpisodeFile `json:"renamedEpisodeFiles"`
 }
 
+// parse decodes a Sonarr webhook request and returns the folders to scan for supported event types.
 func parse(r *http.Request) (webhook.Event, error) {
 	var e sonarrEvent
 	if err := webhook.DecodeJSON(r, &e); err != nil {

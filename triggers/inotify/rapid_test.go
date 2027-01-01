@@ -15,6 +15,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestRapidEventUsesDeepestRoot verifies scanPath selects the deepest matching root regardless of PathConfig order and
+// enforces exclude patterns.
 func TestRapidEventUsesDeepestRoot(t *testing.T) {
 	root := PathConfig{Path: "/incoming"}
 	nested := PathConfig{Path: "/incoming/TV", Rewrite: []autoscan.Rewrite{{From: "^/incoming/TV/", To: "/series/"}}}
@@ -44,6 +46,8 @@ func TestRapidEventUsesDeepestRoot(t *testing.T) {
 	})
 }
 
+// TestRapidDebounceAndRetry verifies generated event gaps and callback failure counts follow exact debounce and capped
+// exponential retry schedules.
 func TestRapidDebounceAndRetry(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		gaps := rapid.SliceOfN(rapid.IntRange(0, 9), 0, 8).Draw(rt, "gaps in seconds")

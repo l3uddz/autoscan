@@ -6,6 +6,7 @@ import (
 	"testing/fstest"
 )
 
+// TestMigrationVersion verifies migrationVersion parses valid numbered SQL filenames and rejects invalid names.
 func TestMigrationVersion(t *testing.T) {
 	type Test struct {
 		Name    string
@@ -43,6 +44,7 @@ func TestMigrationVersion(t *testing.T) {
 	}
 }
 
+// TestParseRejectsDuplicateVersions verifies parse returns an error when two files share the same migration version.
 func TestParseRejectsDuplicateVersions(t *testing.T) {
 	fsys := fstest.MapFS{
 		"migrations/1_first.sql":  {Data: []byte("SELECT 1;")},

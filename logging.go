@@ -21,6 +21,7 @@ func ParseVerbosity(verbosity string) (zerolog.Level, bool) {
 	return level, true
 }
 
+// GetLogger returns a zerolog logger at verbosity's level, or the global logger if verbosity is empty or invalid.
 func GetLogger(verbosity string) zerolog.Logger {
 	level, ok := ParseVerbosity(verbosity)
 	if !ok {

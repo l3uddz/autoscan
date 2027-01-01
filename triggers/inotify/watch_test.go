@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// TestRetryDoublesDelayUntilSuccess verifies retry doubles backoff delays starting at watchRetryMin until try succeeds.
 func TestRetryDoublesDelayUntilSuccess(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
@@ -31,6 +32,7 @@ func TestRetryDoublesDelayUntilSuccess(t *testing.T) {
 	})
 }
 
+// TestRetryCapsDelay verifies exponential watch retry delays cap at watchRetryMax.
 func TestRetryCapsDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var attempts []time.Time
@@ -50,6 +52,7 @@ func TestRetryCapsDelay(t *testing.T) {
 	})
 }
 
+// TestRetryStopsWhenContextCancels verifies retry returns false immediately when ctx is canceled during backoff.
 func TestRetryStopsWhenContextCancels(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -72,6 +75,7 @@ func TestRetryStopsWhenContextCancels(t *testing.T) {
 	})
 }
 
+// TestRootLostDuringSetupIsWatchedAgain verifies checkRootLoss requests another walk when a root is removed during initial setup.
 func TestRootLostDuringSetupIsWatchedAgain(t *testing.T) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -101,6 +105,8 @@ func TestRootLostDuringSetupIsWatchedAgain(t *testing.T) {
 	}
 }
 
+// TestRootLostAfterSetupStartsOneRetry verifies checkRootLoss avoids starting a duplicate retry when the event loop
+// already cleared the watching flag.
 func TestRootLostAfterSetupStartsOneRetry(t *testing.T) {
 	trigger := &Trigger{log: zerolog.Nop(), paths: []*path{{Path: "/mnt/tv"}}}
 	p := trigger.paths[0]

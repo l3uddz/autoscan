@@ -26,12 +26,14 @@ const tokenParam = "token"
 // only the detail tells them apart.
 const missingPathDetail = "Path does not exist"
 
+// apiClient talks to a Silo server's v2 HTTP API and redacts credentials from problem details.
 type apiClient struct {
 	http  *httpapi.Client
 	log   zerolog.Logger
 	token string
 }
 
+// newAPIClient creates a Silo apiClient using Bearer auth directly or a token query parameter behind a Basic Auth proxy.
 func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, error) {
 	client, err := httpapi.New(httpapi.Config{
 		BaseURL: baseURL,

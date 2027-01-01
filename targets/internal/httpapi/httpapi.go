@@ -158,6 +158,7 @@ func parseBaseURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+// request holds the parameters for a single HTTP call executed by Client.send.
 type request struct {
 	method string
 	query  url.Values
@@ -223,11 +224,13 @@ func (c *Client) send(ctx context.Context, r request) error {
 	return decodeJSON(res.Body, r.out)
 }
 
+// closeBody drains up to maxDrainBytes from body for connection reuse and closes it.
 func closeBody(body io.ReadCloser) {
 	_, _ = io.Copy(io.Discard, io.LimitReader(body, maxDrainBytes))
 	_ = body.Close()
 }
 
+// decodeJSON decodes a single JSON value from r into out and verifies the total body does not exceed maxResponseBytes.
 func decodeJSON(r io.Reader, out any) error {
 	limited := &io.LimitedReader{R: r, N: maxResponseBytes + 1}
 	err := json.NewDecoder(limited).Decode(out)
@@ -390,8 +393,10 @@ type ResponseError struct {
 	err error
 }
 
+// Error returns the redacted status error message without the response body.
 func (e *ResponseError) Error() string { return e.err.Error() }
 
+// Unwrap returns the underlying status error so callers can inspect sentinel errors such as ErrTargetUnavailable.
 func (e *ResponseError) Unwrap() error { return e.err }
 
 // responseError returns nil for a 2xx response. For any other status, it

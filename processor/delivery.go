@@ -9,12 +9,14 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// pollInterval is the wait between queue polls when no scan is ready or delivery pauses on a store error.
 const pollInterval = 15 * time.Second
 
 // maxScanAttempts is how many times in a row a target can reject one scan
 // before the worker sets the scan aside.
 const maxScanAttempts = 5
 
+// targetWorker holds the per-target client connection and consecutive scan-rejection state.
 type targetWorker struct {
 	Target
 	client autoscan.Target
@@ -29,6 +31,7 @@ type targetWorker struct {
 	setAside bool
 }
 
+// scanRevision identifies a specific queued scan folder and its database revision.
 type scanRevision struct {
 	folder   string
 	revision string
@@ -55,6 +58,7 @@ func (p *Processor) runTarget(ctx context.Context, target *targetWorker) {
 	}
 }
 
+// deliver performs one delivery step for target, respecting backoff, establishing the client, and sending one scan.
 func (p *Processor) deliver(ctx context.Context, target *targetWorker) (time.Duration, bool, error) {
 	retry, err := p.store.retry(ctx, target.ID)
 	if err != nil {
@@ -72,6 +76,7 @@ func (p *Processor) deliver(ctx context.Context, target *targetWorker) (time.Dur
 	return p.deliverScan(ctx, target, retry.delay)
 }
 
+// connect opens a fresh target client, checks its availability, and caches it on target.
 func (target *targetWorker) connect(ctx context.Context) error {
 	client, err := target.Open(ctx)
 	if err != nil {
@@ -84,6 +89,7 @@ func (target *targetWorker) connect(ctx context.Context) error {
 	return nil
 }
 
+// deliverScan dequeues the next eligible scan for target, checks anchors, sends the scan, and records completion.
 func (p *Processor) deliverScan(ctx context.Context, target *targetWorker, retryDelay time.Duration) (time.Duration, bool, error) {
 	scan, err := p.store.GetAvailableScan(ctx, target.ID, time.Now().Add(-p.minimumAge))
 	if errors.Is(err, errNoScans) {
@@ -113,6 +119,7 @@ func (p *Processor) deliverScan(ctx context.Context, target *targetWorker, retry
 	return p.scanDelay, false, nil
 }
 
+// handleScanError skips missing folders/libraries, sets persistently rejected scans aside, or schedules target backoff.
 func (p *Processor) handleScanError(ctx context.Context, target *targetWorker, scan queuedScan, retryDelay time.Duration, err error) (time.Duration, bool, error) {
 	if errors.Is(err, autoscan.ErrNoLibrary) || errors.Is(err, autoscan.ErrFolderMissing) {
 		delay, skipErr := p.skipScan(ctx, target, scan, err)

@@ -42,6 +42,7 @@ linters:
     - gocognit
     - gocritic
     - gocyclo
+    - godoclint
     - godox
     - goprintffuncname
     - gosec
@@ -91,6 +92,13 @@ linters:
     gocyclo:
       # A production function with cyclomatic complexity above 10 fails.
       min-complexity: 10
+    godoclint:
+      default: none
+      enable:
+        - require-doc
+      options:
+        require-doc:
+          ignore-unexported: false
     nestif:
       # nestif reports a score >= min-complexity; 6 fails a score above 5.
       min-complexity: 6
@@ -110,8 +118,8 @@ linters:
         - (net.Listener).Close
     revive:
       rules:
-        # Keep structural and unused-parameter checks without forcing trivial
-        # doc comments that merely restate identifiers.
+        # Keep structural and unused-parameter checks; godoclint enforces
+        # declaration doc comments.
         - name: unused-parameter
         - name: blank-imports
         - name: context-as-argument

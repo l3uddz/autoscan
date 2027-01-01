@@ -15,6 +15,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// Config configures a Processor's anchor files, scan pacing, target destinations, and SQLite database.
 type Config struct {
 	Anchors    []string
 	MinimumAge time.Duration
@@ -41,6 +42,7 @@ type TargetStatus struct {
 	NextRetry time.Time
 }
 
+// New initializes the SQLite datastore, configures targets, clamps negative durations to zero, and returns a Processor.
 func New(c Config) (*Processor, error) {
 	store, err := newDatastore(c.DB)
 	if err != nil {
@@ -61,6 +63,7 @@ func New(c Config) (*Processor, error) {
 	}, nil
 }
 
+// Processor queues incoming scans in SQLite and delivers them to configured targets.
 type Processor struct {
 	anchors    []string
 	minimumAge time.Duration
@@ -77,6 +80,7 @@ type Processor struct {
 	anchorProbe *anchorProbe
 }
 
+// Add persists scans in the datastore and wakes idle target workers when at least one scan is added.
 func (p *Processor) Add(ctx context.Context, scans ...autoscan.Scan) error {
 	if err := p.store.UpsertContext(ctx, scans); err != nil {
 		return err
@@ -87,6 +91,7 @@ func (p *Processor) Add(ctx context.Context, scans ...autoscan.Scan) error {
 	return nil
 }
 
+// waitChannel returns the current wakeup broadcast channel closed when new scans arrive.
 func (p *Processor) waitChannel() <-chan struct{} {
 	p.notifyMu.Lock()
 	ch := p.notify
@@ -94,6 +99,7 @@ func (p *Processor) waitChannel() <-chan struct{} {
 	return ch
 }
 
+// wakeWorkers closes the current wakeup channel and installs a fresh one for subsequent waits.
 func (p *Processor) wakeWorkers() {
 	p.notifyMu.Lock()
 	close(p.notify)
@@ -101,10 +107,12 @@ func (p *Processor) wakeWorkers() {
 	p.notifyMu.Unlock()
 }
 
+// ScansRemaining returns the number of queued scan folders still awaiting delivery.
 func (p *Processor) ScansRemaining(ctx context.Context) (int, error) {
 	return p.store.GetScansRemaining(ctx)
 }
 
+// ScansProcessed returns the number of scans completed across all targets during this process lifetime.
 func (p *Processor) ScansProcessed() int64 {
 	return p.processed.Load()
 }
@@ -157,6 +165,7 @@ type anchorProbe struct {
 	err  error
 }
 
+// probeAnchors returns the active shared anchorProbe or starts a new background anchor check.
 func (p *Processor) probeAnchors() *anchorProbe {
 	p.anchorMu.Lock()
 	defer p.anchorMu.Unlock()
@@ -174,6 +183,7 @@ func (p *Processor) probeAnchors() *anchorProbe {
 	return p.anchorProbe
 }
 
+// wait blocks until probe completes or ctx is canceled, preferring an already-completed probe result.
 func (probe *anchorProbe) wait(ctx context.Context) error {
 	// Use a finished result even if the context also ended.
 	select {
@@ -189,6 +199,7 @@ func (probe *anchorProbe) wait(ctx context.Context) error {
 	}
 }
 
+// checkAnchors verifies every configured anchor path exists and is not a directory.
 func (p *Processor) checkAnchors() error {
 	for _, anchor := range p.anchors {
 		info, err := os.Stat(anchor)

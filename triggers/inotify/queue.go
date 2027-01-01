@@ -10,6 +10,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// Debounce, retry backoff, and shutdown flush timing constants for the inotify queue.
 const (
 	// queueDelay is how long a path waits after its last event.
 	// Further events for the same path in that time restart the wait.
@@ -28,6 +29,7 @@ const (
 	flushRetryDelay   = 100 * time.Millisecond
 )
 
+// pendingScan tracks when a debounced folder is next ready to send and its current retry backoff.
 type pendingScan struct {
 	readyAt    time.Time
 	retryDelay time.Duration
@@ -44,6 +46,7 @@ type queue struct {
 	scans    map[string]pendingScan
 }
 
+// newQueue creates a debounce queue and starts its background worker goroutine.
 func newQueue(ctx context.Context, cb autoscan.ProcessorFunc, log zerolog.Logger, priority int) *queue {
 	q := &queue{
 		callback: cb,
@@ -59,6 +62,7 @@ func newQueue(ctx context.Context, cb autoscan.ProcessorFunc, log zerolog.Logger
 	return q
 }
 
+// stop closes the input channel and waits for the queue worker to flush and exit.
 func (q *queue) stop() {
 	close(q.inputs)
 	<-q.done
@@ -91,6 +95,7 @@ func (q *queue) worker(ctx context.Context) {
 	}
 }
 
+// enqueue schedules or extends the debounce deadline for path without shortening an active retry backoff.
 func (q *queue) enqueue(path string) {
 	scan := q.scans[path]
 	// A new event restarts the normal wait without shortening a retry.
@@ -100,6 +105,7 @@ func (q *queue) enqueue(path string) {
 	}
 }
 
+// pendingScans builds the slice of cleaned autoscan.Scan entries currently waiting in q.
 func (q *queue) pendingScans() []autoscan.Scan {
 	now := time.Now()
 	scans := make([]autoscan.Scan, 0, len(q.scans))
@@ -113,6 +119,7 @@ func (q *queue) pendingScans() []autoscan.Scan {
 	return scans
 }
 
+// clearFlushed empties q.scans and logs each flushed folder.
 func (q *queue) clearFlushed(scans []autoscan.Scan) {
 	clear(q.scans)
 	for _, scan := range scans {
@@ -122,6 +129,7 @@ func (q *queue) clearFlushed(scans []autoscan.Scan) {
 	}
 }
 
+// flush delivers all pending scans during shutdown, retrying transient failures until flushRetryTimeout elapses.
 func (q *queue) flush(ctx context.Context) {
 	if len(q.scans) == 0 {
 		return
@@ -147,6 +155,7 @@ func (q *queue) flush(ctx context.Context) {
 		Msg("Failed flushing pending scans to processor during shutdown")
 }
 
+// process dispatches every queued scan whose readyAt timestamp has been reached.
 func (q *queue) process(ctx context.Context) {
 	for path, scan := range q.scans {
 		if ctx.Err() != nil {
@@ -158,6 +167,7 @@ func (q *queue) process(ctx context.Context) {
 	}
 }
 
+// send invokes q.callback for path, removing it on success or scheduling exponential backoff on failure.
 func (q *queue) send(ctx context.Context, path string, scan pendingScan, now time.Time) {
 	err := q.callback(ctx, autoscan.Scan{
 		Folder:   filepath.Clean(path),

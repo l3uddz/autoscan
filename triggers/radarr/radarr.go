@@ -9,6 +9,7 @@ import (
 	"github.com/l3uddz/autoscan/triggers/webhook"
 )
 
+// Config is the webhook configuration for a Radarr trigger.
 type Config = webhook.Config
 
 // New returns the HTTP handler for Radarr webhooks. It sends the scans to
@@ -17,10 +18,12 @@ func New(c Config, callback autoscan.ProcessorFunc) (http.Handler, error) {
 	return webhook.New(c, parse, callback)
 }
 
+// renamedMovieFile represents one entry in Radarr's renamedMovieFiles array.
 type renamedMovieFile struct {
 	PreviousPath string
 }
 
+// radarrEvent is the subset of a Radarr webhook JSON payload needed to derive scan folders.
 type radarrEvent struct {
 	Type string `json:"eventType"`
 
@@ -35,6 +38,7 @@ type radarrEvent struct {
 	RenamedFiles []renamedMovieFile `json:"renamedMovieFiles"`
 }
 
+// parse decodes a Radarr webhook request and returns the folders to scan for supported event types.
 func parse(r *http.Request) (webhook.Event, error) {
 	var e radarrEvent
 	if err := webhook.DecodeJSON(r, &e); err != nil {

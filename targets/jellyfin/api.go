@@ -14,10 +14,12 @@ import (
 // apiKeyParam is the query parameter that Jellyfin reads the token from.
 const apiKeyParam = "ApiKey"
 
+// apiClient talks to a Jellyfin server's HTTP API using MediaBrowser or ApiKey authentication.
 type apiClient struct {
 	http *httpapi.Client
 }
 
+// newAPIClient creates a Jellyfin apiClient that sends Authorization or ApiKey credentials depending on proxy userinfo.
 func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, error) {
 	client, err := httpapi.New(httpapi.Config{
 		BaseURL: baseURL,
@@ -41,6 +43,7 @@ func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, 
 	return apiClient{http: client}, err
 }
 
+// Available queries System/Info to verify server reachability and token validity.
 func (c apiClient) Available(ctx context.Context) error {
 	if err := c.http.Send(ctx, http.MethodGet, nil, "System", "Info"); err != nil {
 		return fmt.Errorf("availability: %w", err)
@@ -49,6 +52,7 @@ func (c apiClient) Available(ctx context.Context) error {
 	return nil
 }
 
+// Libraries fetches Jellyfin virtual folders and flattens their locations into media.Library entries.
 func (c apiClient) Libraries(ctx context.Context) ([]media.Library, error) {
 	var resp []struct {
 		Name      string   `json:"Name"`

@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// TestNewDoesNotLogURLPassword verifies failed Plex startup requests redact passwords in trace logs.
 func TestNewDoesNotLogURLPassword(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -34,6 +35,7 @@ func TestNewDoesNotLogURLPassword(t *testing.T) {
 	}
 }
 
+// TestIsSupportedVersion verifies isSupportedVersion accepts Plex versions 1.20+ and rejects older or malformed versions.
 func TestIsSupportedVersion(t *testing.T) {
 	for version, want := range map[string]bool{
 		"1.20.0.3125": true,

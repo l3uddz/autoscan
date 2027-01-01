@@ -16,9 +16,13 @@ import (
 	"github.com/l3uddz/autoscan/triggers/webhook"
 )
 
+// bookEvent is the embedded Readarr webhook JSON template used by Rapid tests.
+//
 //go:embed testdata/book-event.json.tmpl
 var bookEvent string
 
+// TestRapidBookFilesOnlyProduceDownloadFolders verifies Readarr returns parent folders only for case-insensitive
+// Download events, returns ErrMissingFields for empty downloads, and ignores Grab events.
 func TestRapidBookFilesOnlyProduceDownloadFolders(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		roots := rapid.SliceOfN(rapid.SampledFrom([]string{"/books/", "D:/Books/", `\\nas\Books\`, `C:\Books\`}), 0, 8).Draw(t, "roots")

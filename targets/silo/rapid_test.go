@@ -14,6 +14,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestRapidDeletionNeverScansALibraryRoot verifies deleted folders fall back to parent scans only below a library root
+// and return ErrNoLibrary or ErrFolderMissing when nothing can be scanned.
 func TestRapidDeletionNeverScansALibraryRoot(t *testing.T) {
 	var active atomic.Pointer[fakeSilo]
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

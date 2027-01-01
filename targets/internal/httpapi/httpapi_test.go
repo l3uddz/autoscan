@@ -20,6 +20,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestWithoutURLOmitsURL verifies withoutURL unwraps *url.Error so request URLs and tokens are excluded from errors.
 func TestWithoutURLOmitsURL(t *testing.T) {
 	requestErr := &url.Error{
 		Op:  "Get",
@@ -35,6 +36,8 @@ func TestWithoutURLOmitsURL(t *testing.T) {
 	}
 }
 
+// TestRedactURL verifies RedactURL masks userinfo passwords, strips configured secret query parameters, and handles
+// invalid URLs.
 func TestRedactURL(t *testing.T) {
 	type Test struct {
 		Name         string
@@ -81,6 +84,8 @@ func TestRedactURL(t *testing.T) {
 	}
 }
 
+// TestBodyErrorClassifies verifies network errors and unexpected EOF wrap ErrTargetUnavailable while JSON syntax errors
+// do not.
 func TestBodyErrorClassifies(t *testing.T) {
 	type Test struct {
 		Name        string
@@ -120,6 +125,8 @@ func TestBodyErrorClassifies(t *testing.T) {
 	}
 }
 
+// TestResponseErrorClassifies verifies HTTP status codes map to nil, ErrTargetUnavailable, auth messages, or plain
+// errors while draining and closing non-2xx bodies.
 func TestResponseErrorClassifies(t *testing.T) {
 	type Test struct {
 		Status      int
@@ -173,6 +180,7 @@ func TestResponseErrorClassifies(t *testing.T) {
 	}
 }
 
+// TestResponseErrorKeepsBodyOutOfMessage verifies ResponseError exposes StatusCode and Body while omitting Body from Error.
 func TestResponseErrorKeepsBodyOutOfMessage(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -193,6 +201,8 @@ func TestResponseErrorKeepsBodyOutOfMessage(t *testing.T) {
 	}
 }
 
+// TestRedactOverlappingCredentials verifies RedactText masks overlapping plain and percent-encoded secrets across their
+// full combined span.
 func TestRedactOverlappingCredentials(t *testing.T) {
 	c := mustNew(t, Config{BaseURL: "http://user:abcabcab@silo"})
 	for _, tc := range []struct{ text, want string }{
@@ -206,6 +216,7 @@ func TestRedactOverlappingCredentials(t *testing.T) {
 	}
 }
 
+// TestRedactText verifies RedactText masks tokens, passwords, encoded forms, and non-UTF-8 bytes without altering other text.
 func TestRedactText(t *testing.T) {
 	const token, password = "to+k.en", "p@ss/wö rd%"
 	proxied := mustNew(t, Config{BaseURL: "http://" + url.UserPassword("user", password).String() + "@silo"})
@@ -239,11 +250,13 @@ func TestRedactText(t *testing.T) {
 	}
 }
 
+// closeRecorder wraps an io.Reader and records whether Close was called.
 type closeRecorder struct {
 	io.Reader
 	closed bool
 }
 
+// Close marks the recorder as closed and returns nil.
 func (c *closeRecorder) Close() error {
 	c.closed = true
 	return nil
@@ -267,12 +280,14 @@ func newTestClient(t *testing.T, url string) *Client {
 	return c
 }
 
+// TestNewUsesTargetTimeout verifies New configures the HTTP client with the 30-second target timeout.
 func TestNewUsesTargetTimeout(t *testing.T) {
 	if got := mustNew(t, Config{BaseURL: "http://example.invalid"}).client.Timeout; got != 30*time.Second {
 		t.Fatalf("HTTP client timeout = %v, want 30s", got)
 	}
 }
 
+// TestRequestTimeoutIsUnavailable verifies a request header timeout wraps autoscan.ErrTargetUnavailable.
 func TestRequestTimeoutIsUnavailable(t *testing.T) {
 	// The server never answers until the test ends.
 	done := make(chan struct{})
@@ -287,6 +302,7 @@ func TestRequestTimeoutIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestBodyTimeoutIsUnavailable verifies a timeout while reading a JSON response body wraps autoscan.ErrTargetUnavailable.
 func TestBodyTimeoutIsUnavailable(t *testing.T) {
 	// The server sends the headers, then never sends the body.
 	done := make(chan struct{})
@@ -306,6 +322,7 @@ func TestBodyTimeoutIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestSendBuildsRequest verifies Send joins paths onto BaseURL, encodes query params, runs Prepare, and sets headers.
 func TestSendBuildsRequest(t *testing.T) {
 	var got *http.Request
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -339,6 +356,7 @@ func TestSendBuildsRequest(t *testing.T) {
 	}
 }
 
+// TestFailedRequestLogRemovesSecrets verifies trace logs for failed requests mask passwords and drop secret query params.
 func TestFailedRequestLogRemovesSecrets(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -367,6 +385,7 @@ func TestFailedRequestLogRemovesSecrets(t *testing.T) {
 	}
 }
 
+// TestRequestPathKeepsBaseURLPath verifies Send preserves base URL path prefixes, slashes, userinfo, and port-only URLs.
 func TestRequestPathKeepsBaseURLPath(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -414,6 +433,8 @@ func TestRequestPathKeepsBaseURLPath(t *testing.T) {
 	}
 }
 
+// TestNewRejectsBaseURL verifies New rejects unsupported schemes, missing hosts, queries, fragments, and malformed URLs
+// without leaking credentials in the error.
 func TestNewRejectsBaseURL(t *testing.T) {
 	var testCases = map[string]string{
 		"Query":        "http://user:secret@plex.invalid:32400?X-Plex-Token=token",
@@ -440,6 +461,7 @@ func TestNewRejectsBaseURL(t *testing.T) {
 	}
 }
 
+// TestRequestDoesNotChangeBaseURL verifies mutating request query params in Prepare does not mutate Client.base.
 func TestRequestDoesNotChangeBaseURL(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
@@ -462,6 +484,8 @@ func TestRequestDoesNotChangeBaseURL(t *testing.T) {
 	}
 }
 
+// TestRedirectToOtherMethodIsUnavailable verifies a redirect that changes POST to GET fails with ErrTargetUnavailable
+// without following the GET.
 func TestRedirectToOtherMethodIsUnavailable(t *testing.T) {
 	var methods []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -481,6 +505,8 @@ func TestRedirectToOtherMethodIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestCheckRedirect verifies redirect rules for same-host, case-insensitive host, HTTP-to-HTTPS upgrade, downgrade,
+// port changes, and method changes.
 func TestCheckRedirect(t *testing.T) {
 	var testCases = []struct {
 		Name    string
@@ -512,6 +538,7 @@ func TestCheckRedirect(t *testing.T) {
 	}
 }
 
+// TestCheckRedirectRefusesLaterDowngrade verifies a multi-hop redirect chain cannot downgrade from HTTPS back to HTTP.
 func TestCheckRedirectRefusesLaterDowngrade(t *testing.T) {
 	via := []*http.Request{
 		httptest.NewRequest(http.MethodGet, "http://plex.invalid/old", nil),
@@ -523,6 +550,7 @@ func TestCheckRedirectRefusesLaterDowngrade(t *testing.T) {
 	}
 }
 
+// TestRedirectToOtherPortIsUnavailable verifies redirects to a different port fail as unavailable without leaking headers.
 func TestRedirectToOtherPortIsUnavailable(t *testing.T) {
 	var leaked string
 	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -548,6 +576,7 @@ func TestRedirectToOtherPortIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestRedirectOnSameHostIsFollowed verifies a same-host same-method redirect succeeds and preserves auth headers.
 func TestRedirectOnSameHostIsFollowed(t *testing.T) {
 	var gotToken string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -572,6 +601,7 @@ func TestRedirectOnSameHostIsFollowed(t *testing.T) {
 	}
 }
 
+// TestSendReusesKeepAliveConnection verifies draining response bodies lets consecutive Send calls reuse one TCP connection.
 func TestSendReusesKeepAliveConnection(t *testing.T) {
 	var mu sync.Mutex
 	var addrs []string
@@ -599,6 +629,8 @@ func TestSendReusesKeepAliveConnection(t *testing.T) {
 	}
 }
 
+// TestGetJSONRejectsOversizedResponse verifies GetJSON accepts bodies up to maxResponseBytes and rejects larger payloads
+// or trailing tails without marking the target unavailable.
 func TestGetJSONRejectsOversizedResponse(t *testing.T) {
 	t.Run("Accepts response at limit", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -660,29 +692,35 @@ func TestGetJSONRejectsOversizedResponse(t *testing.T) {
 	})
 }
 
+// roundTripFunc adapts a function to http.RoundTripper for tests.
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
+// RoundTrip invokes f with r.
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
 }
 
+// countingBody wraps an io.Reader to count bytes read and record Close calls.
 type countingBody struct {
 	r      io.Reader
 	read   int64
 	closed bool
 }
 
+// Read delegates to the underlying reader and adds the read byte count to b.read.
 func (b *countingBody) Read(p []byte) (int, error) {
 	n, err := b.r.Read(p)
 	b.read += int64(n)
 	return n, err
 }
 
+// Close marks countingBody as closed and returns nil.
 func (b *countingBody) Close() error {
 	b.closed = true
 	return nil
 }
 
+// TestGetJSONStopsReadingAtResponseLimit verifies GetJSON stops reading at maxResponseBytes+1 and closes the body on overflow.
 func TestGetJSONStopsReadingAtResponseLimit(t *testing.T) {
 	cases := []struct {
 		name string
@@ -737,6 +775,7 @@ func TestGetJSONStopsReadingAtResponseLimit(t *testing.T) {
 	}
 }
 
+// TestCheckToken verifies CheckToken accepts spaces and rejects tabs, DEL, and double quotes.
 func TestCheckToken(t *testing.T) {
 	for _, tc := range []struct {
 		token string
@@ -753,6 +792,7 @@ func TestCheckToken(t *testing.T) {
 	}
 }
 
+// TestPostJSONReturnsEncodingFailure verifies PostJSON returns JSON marshaling errors without sending an HTTP request.
 func TestPostJSONReturnsEncodingFailure(t *testing.T) {
 	c := mustNew(t, Config{BaseURL: "http://example.invalid"})
 	c.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -764,6 +804,7 @@ func TestPostJSONReturnsEncodingFailure(t *testing.T) {
 	}
 }
 
+// TestRedirectLimit verifies checkRedirect rejects redirect chains reaching maxRedirects.
 func TestRedirectLimit(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "http://plex.invalid/", nil)
 	var via []*http.Request

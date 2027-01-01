@@ -7,6 +7,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
+// watchEntry records whether a watched path has an associated filesystem fileID.
 type watchEntry struct {
 	id    fileID
 	hasID bool
@@ -42,6 +43,7 @@ func (idx *watchIndex) watch(watcher *fsnotify.Watcher, clean string) error {
 	return nil
 }
 
+// evictStaleLocked removes any stale watch for clean or for an old path that previously held inode id.
 func (idx *watchIndex) evictStaleLocked(watcher *fsnotify.Watcher, clean string, id fileID) {
 	if existing := idx.watched[clean]; existing.hasID && existing.id != id {
 		idx.deleteLocked(clean)
@@ -62,6 +64,7 @@ func (idx *watchIndex) evictStaleLocked(watcher *fsnotify.Watcher, clean string,
 	_ = watcher.Remove(oldPath)
 }
 
+// addLocked records clean and its optional fileID in the index and increments ancestor subtree counts if new.
 func (idx *watchIndex) addLocked(clean string, id fileID, hasID bool) {
 	if idx.watched == nil {
 		idx.watched = make(map[string]watchEntry)
@@ -81,6 +84,7 @@ func (idx *watchIndex) addLocked(clean string, id fileID, hasID bool) {
 	}
 }
 
+// deleteLocked removes clean from the index, clears its fileID ownership if primary, and decrements subtree counts.
 func (idx *watchIndex) deleteLocked(clean string) {
 	entry, exists := idx.watched[clean]
 	if !exists {
@@ -98,6 +102,7 @@ func (idx *watchIndex) forgetID(clean string, entry watchEntry) {
 	}
 }
 
+// adjustSubtreeCounts adds delta to watchedSubtrees for dir and every ancestor directory up to the root.
 func (idx *watchIndex) adjustSubtreeCounts(dir string, delta int) {
 	for cur := dir; ; {
 		if next := idx.watchedSubtrees[cur] + delta; next <= 0 {

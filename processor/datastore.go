@@ -15,6 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// datastore persists queued scans, target delivery rows, and target retry state in SQLite.
 type datastore struct {
 	db *sql.DB
 }
@@ -22,16 +23,20 @@ type datastore struct {
 // errNoScans means that a target has no scan ready for delivery.
 var errNoScans = errors.New("no scans currently available")
 
+// queuedScan pairs a pending scan with its database revision token for conditional deletion.
 type queuedScan struct {
 	autoscan.Scan
 	revision string
 }
 
 var (
+	// migrations embeds the processor's SQL schema migration files.
+	//
 	//go:embed migrations
 	migrations embed.FS
 )
 
+// newDatastore applies processor migrations, normalizes stored scan times to UTC, and returns a datastore.
 func newDatastore(db *sql.DB) (*datastore, error) {
 	mg, err := migrate.New(db, "migrations")
 	if err != nil {
@@ -96,6 +101,7 @@ func nonUTCScans(ctx context.Context, tx *sql.Tx) ([]autoscan.Scan, error) {
 	return scans, rows.Err()
 }
 
+// sqlUpsert inserts a scan or merges a duplicate folder by keeping the maximum priority and time with a new revision.
 const sqlUpsert = `
 INSERT INTO scan (folder, priority, time, revision)
 VALUES (?, ?, ?, hex(randomblob(16)))
@@ -105,6 +111,7 @@ ON CONFLICT (folder) DO UPDATE SET
 	revision = excluded.revision
 `
 
+// upsert writes scan and queues pending delivery rows for all configured targets within tx.
 func (store *datastore) upsert(ctx context.Context, tx *sql.Tx, scan autoscan.Scan) error {
 	if _, err := tx.ExecContext(ctx, sqlUpsert, scan.Folder, scan.Priority, scan.Time.UTC()); err != nil {
 		return err
@@ -116,6 +123,7 @@ func (store *datastore) upsert(ctx context.Context, tx *sql.Tx, scan autoscan.Sc
 	return err
 }
 
+// UpsertContext atomically upserts all scans and enqueues their target deliveries within a single transaction.
 func (store *datastore) UpsertContext(ctx context.Context, scans []autoscan.Scan) error {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -133,8 +141,10 @@ func (store *datastore) UpsertContext(ctx context.Context, scans []autoscan.Scan
 	return tx.Commit()
 }
 
+// sqlGetScansRemaining counts all folders currently queued in the scan table.
 const sqlGetScansRemaining = `SELECT COUNT(folder) FROM scan`
 
+// GetScansRemaining returns the total number of queued scan folders.
 func (store *datastore) GetScansRemaining(ctx context.Context) (int, error) {
 	row := store.db.QueryRowContext(ctx, sqlGetScansRemaining)
 
@@ -147,6 +157,7 @@ func (store *datastore) GetScansRemaining(ctx context.Context) (int, error) {
 	return remaining, nil
 }
 
+// sqlGetAvailableScan selects the highest-priority oldest queued scan eligible for delivery to a target.
 const sqlGetAvailableScan = `
 SELECT scan.folder, priority, time, revision FROM scan_delivery
 JOIN scan ON scan.folder = scan_delivery.folder
@@ -155,6 +166,7 @@ ORDER BY priority DESC, time ASC
 LIMIT 1
 `
 
+// GetAvailableScan returns the next eligible queuedScan for target older than olderThan, or errNoScans if none match.
 func (store *datastore) GetAvailableScan(ctx context.Context, target string, olderThan time.Time) (queuedScan, error) {
 	row := store.db.QueryRowContext(ctx, sqlGetAvailableScan, target, olderThan.UTC())
 

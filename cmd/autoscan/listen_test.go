@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// TestListenAddr verifies listenAddr formats IPv4, IPv6, bracketed, empty, and explicit-port host entries.
 func TestListenAddr(t *testing.T) {
 	var testCases = map[string]string{
 		"":                 ":3030",
@@ -27,6 +28,7 @@ func TestListenAddr(t *testing.T) {
 	}
 }
 
+// TestStartServersReturnsListenError verifies startServers returns an error and nil servers when binding a host fails.
 func TestStartServersReturnsListenError(t *testing.T) {
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -47,6 +49,7 @@ func TestStartServersReturnsListenError(t *testing.T) {
 	}
 }
 
+// TestStartServersServesEachHost verifies startServers configures timeouts and serves requests on every listener.
 func TestStartServersServesEachHost(t *testing.T) {
 	servers, err := startServers(t.Context(), []string{"127.0.0.1:0", "127.0.0.1:0"}, 0, http.HandlerFunc(healthHandler), func(error) {})
 	if err != nil {
@@ -76,6 +79,8 @@ func TestStartServersServesEachHost(t *testing.T) {
 	}
 }
 
+// TestServeReportsFailure verifies serve invokes its failure callback with the listen address when Serve returns an
+// unexpected error.
 func TestServeReportsFailure(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

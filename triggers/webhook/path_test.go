@@ -32,6 +32,8 @@ func TestRapidFileFolderKeepsWindowsParent(t *testing.T) {
 	})
 }
 
+// TestRapidCleanCannotEscapeVolume verifies excessive ".." segments clamp ParentFolder at the Unix, drive, UNC, or
+// device volume root.
 func TestRapidCleanCannotEscapeVolume(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		volume := rapid.SampledFrom([]string{"/", "C:/", `D:\`, `\\srv\share`, `\\?\UNC\srv\share`, `\\?\D:\`}).Draw(t, "volume")

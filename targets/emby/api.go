@@ -21,10 +21,12 @@ func endpoint(elem ...string) []string {
 	return slices.Concat(apiRoot, elem)
 }
 
+// apiClient talks to an Emby server's HTTP API using an X-Emby-Token header.
 type apiClient struct {
 	http *httpapi.Client
 }
 
+// newAPIClient creates an Emby apiClient configured for baseURL and token.
 func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, error) {
 	client, err := httpapi.New(httpapi.Config{
 		BaseURL: baseURL,
@@ -37,6 +39,7 @@ func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, 
 	return apiClient{http: client}, err
 }
 
+// Available queries emby/System/Info to verify server reachability and token validity.
 func (c apiClient) Available(ctx context.Context) error {
 	if err := c.http.Send(ctx, http.MethodGet, nil, endpoint("System", "Info")...); err != nil {
 		return fmt.Errorf("availability: %w", err)
@@ -45,6 +48,7 @@ func (c apiClient) Available(ctx context.Context) error {
 	return nil
 }
 
+// Libraries fetches Emby selectable media folders and flattens them into media.Library entries.
 func (c apiClient) Libraries(ctx context.Context) ([]media.Library, error) {
 	var resp []struct {
 		Name    string `json:"Name"`

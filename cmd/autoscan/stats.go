@@ -9,6 +9,7 @@ import (
 	"github.com/l3uddz/autoscan/processor"
 )
 
+// scanStats periodically logs remaining, processed, and skipped scan counts until ctx is canceled.
 func scanStats(ctx context.Context, proc *processor.Processor, interval time.Duration) {
 	st := time.NewTicker(interval)
 	defer st.Stop()

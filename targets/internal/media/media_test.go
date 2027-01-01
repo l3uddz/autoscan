@@ -15,6 +15,7 @@ import (
 	"github.com/l3uddz/autoscan/targets/internal/httpapi"
 )
 
+// TestNewLibraryAddsTrailingSlash verifies NewLibrary appends a trailing slash to non-empty Unix paths once.
 func TestNewLibraryAddsTrailingSlash(t *testing.T) {
 	for path, want := range map[string]string{"/mnt/tv": "/mnt/tv/", "/mnt/tv/": "/mnt/tv/", "": ""} {
 		if got := NewLibrary(1, "TV", path).Path; got != want {
@@ -23,6 +24,7 @@ func TestNewLibraryAddsTrailingSlash(t *testing.T) {
 	}
 }
 
+// TestNewLibraryKeepsWindowsSeparator verifies NewLibrary appends a backslash for backslash-only Windows paths.
 func TestNewLibraryKeepsWindowsSeparator(t *testing.T) {
 	for path, want := range map[string]string{`C:\TV`: `C:\TV\`, `\\server\tv\`: `\\server\tv\`, "C:/TV": "C:/TV/", `C:\TV/Shows`: `C:\TV/Shows/`} {
 		if got := NewLibrary(1, "TV", path).Path; got != want {
@@ -31,6 +33,7 @@ func TestNewLibraryKeepsWindowsSeparator(t *testing.T) {
 	}
 }
 
+// TestMatchingFindsWindowsLibrary verifies matching finds Windows libraries without matching sibling prefixes.
 func TestMatchingFindsWindowsLibrary(t *testing.T) {
 	libraries := []Library{NewLibrary(1, "TV", `C:\TV`), NewLibrary(2, "TV 2", `C:\TV2`)}
 
@@ -40,6 +43,7 @@ func TestMatchingFindsWindowsLibrary(t *testing.T) {
 	}
 }
 
+// TestMatchingFindsLibraryRoot verifies matching includes a library when the folder equals the library root itself.
 func TestMatchingFindsLibraryRoot(t *testing.T) {
 	libraries := []Library{NewLibrary(1, "TV", "/mnt/tv")}
 
@@ -48,6 +52,7 @@ func TestMatchingFindsLibraryRoot(t *testing.T) {
 	}
 }
 
+// TestMatchingReturnsEveryLibrary verifies matching returns all overlapping libraries and ignores sibling prefixes.
 func TestMatchingReturnsEveryLibrary(t *testing.T) {
 	libraries := []Library{
 		NewLibrary(1, "TV", "/mnt/tv"),
@@ -65,6 +70,8 @@ func TestMatchingReturnsEveryLibrary(t *testing.T) {
 	}
 }
 
+// TestMatchingIgnoresEmptyPathsAndDeduplicatesNames verifies empty paths match nothing and Names deduplicates library
+// names in encounter order.
 func TestMatchingIgnoresEmptyPathsAndDeduplicatesNames(t *testing.T) {
 	libraries := []Library{
 		NewLibrary(1, "Empty", ""),
@@ -85,6 +92,7 @@ func TestMatchingIgnoresEmptyPathsAndDeduplicatesNames(t *testing.T) {
 	}
 }
 
+// TestUniqueByIDKeepsLongestPath verifies UniqueByID keeps the deepest path when one library ID has nested folders.
 func TestUniqueByIDKeepsLongestPath(t *testing.T) {
 	got := UniqueByID([]Library{
 		NewLibrary(3, "TV", "/mnt/tv"),
@@ -99,6 +107,7 @@ func TestUniqueByIDKeepsLongestPath(t *testing.T) {
 	}
 }
 
+// TestSendUpdated verifies SendUpdated posts a JSON Updates payload to Library/Media/Updated.
 func TestSendUpdated(t *testing.T) {
 	var method, path, contentType string
 	var body map[string][]map[string]string
@@ -127,21 +136,26 @@ func TestSendUpdated(t *testing.T) {
 	}
 }
 
+// fakeAPI is an in-memory media.API that serves fixed libraries and records scanned folder paths.
 type fakeAPI struct {
 	libraries []Library
 	err       error
 	paths     []string
 }
 
+// Available returns f.err.
 func (f *fakeAPI) Available(context.Context) error { return f.err }
 
+// Libraries returns f.libraries.
 func (f *fakeAPI) Libraries(context.Context) ([]Library, error) { return f.libraries, nil }
 
+// Scan records path and returns f.err.
 func (f *fakeAPI) Scan(_ context.Context, path string, _ []Library) error {
 	f.paths = append(f.paths, path)
 	return f.err
 }
 
+// TestTargetScan verifies Target.Scan rewrites paths, returns ErrNoLibrary for unmatched folders, and forwards API errors.
 func TestTargetScan(t *testing.T) {
 	config := Config{Rewrite: []autoscan.Rewrite{{From: "^/data/", To: "/mnt/"}}}
 	libraries := []Library{NewLibrary(0, "TV", "/mnt/tv"), NewLibrary(0, "TV 4K", "/mnt/tv")}
@@ -179,6 +193,7 @@ func TestTargetScan(t *testing.T) {
 	}
 }
 
+// TestConfigValidate verifies Config.Validate checks base URL, token syntax, and rewrite regex compilation.
 func TestConfigValidate(t *testing.T) {
 	var testCases = map[string]struct {
 		Config  Config

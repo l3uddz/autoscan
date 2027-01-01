@@ -11,6 +11,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// Sentinel errors returned by the fake SQL driver to simulate insert and rollback failures.
 var (
 	errFakeInsert   = errors.New("insert failed")
 	errFakeRollback = errors.New("rollback failed")
@@ -30,34 +31,48 @@ type failingConnector struct {
 	calls       *txCalls
 }
 
+// Connect returns a failingConn that errors on statement preparation.
 func (c failingConnector) Connect(context.Context) (driver.Conn, error) {
 	return failingConn(c), nil
 }
 
+// Driver returns the failingDriver backing c.
 func (c failingConnector) Driver() driver.Driver { return failingDriver(c) }
 
+// failingDriver implements database/sql/driver.Driver for rollback tests.
 type failingDriver failingConnector
 
+// Open returns a failingConn for any DSN.
 func (d failingDriver) Open(string) (driver.Conn, error) { return failingConn(d), nil }
 
+// failingConn implements driver.Conn and fails every Prepare call with errFakeInsert.
 type failingConn failingConnector
 
+// Prepare always fails with errFakeInsert.
 func (failingConn) Prepare(string) (driver.Stmt, error) { return nil, errFakeInsert }
-func (failingConn) Close() error                        { return nil }
-func (c failingConn) Begin() (driver.Tx, error)         { return failingTx(c), nil }
 
+// Close is a no-op for the fake connection.
+func (failingConn) Close() error { return nil }
+
+// Begin starts a failingTx that records commit and rollback calls.
+func (c failingConn) Begin() (driver.Tx, error) { return failingTx(c), nil }
+
+// failingTx implements driver.Tx and records Commit and Rollback invocations.
 type failingTx failingConnector
 
+// Commit marks the transaction as committed and returns nil.
 func (t failingTx) Commit() error {
 	t.calls.committed = true
 	return nil
 }
 
+// Rollback marks the transaction as rolled back and returns the configured rollbackErr.
 func (t failingTx) Rollback() error {
 	t.calls.rolledBack = true
 	return t.rollbackErr
 }
 
+// TestUpsertInsertFailure verifies UpsertContext rolls back and returns the insert error even if rollback fails.
 func TestUpsertInsertFailure(t *testing.T) {
 	type Test struct {
 		Name        string

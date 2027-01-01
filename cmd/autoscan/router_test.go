@@ -27,6 +27,7 @@ import (
 	"github.com/l3uddz/autoscan/triggers/sonarr"
 )
 
+// newTestRouter builds an authenticated router wired with one manual and five -arr webhook triggers.
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 	proc, _ := newRouterTestProcessor(t, processor.Config{})
@@ -42,6 +43,7 @@ func newTestRouter(t *testing.T) http.Handler {
 	return mustRouter(t, c, proc)
 }
 
+// mustRouter builds a router from c and proc or fails t on error.
 func mustRouter(t *testing.T, c config, proc *processor.Processor) http.Handler {
 	t.Helper()
 	router, err := getRouter(c, proc, nil)
@@ -51,6 +53,7 @@ func mustRouter(t *testing.T, c config, proc *processor.Processor) http.Handler 
 	return router
 }
 
+// TestRouterReturnsTriggerError verifies getRouter joins initialization errors across multiple invalid triggers.
 func TestRouterReturnsTriggerError(t *testing.T) {
 	proc, _ := newRouterTestProcessor(t, processor.Config{})
 
@@ -66,6 +69,7 @@ func TestRouterReturnsTriggerError(t *testing.T) {
 	}
 }
 
+// newRouterTestProcessor creates an in-memory SQLite database and processor for router tests.
 func newRouterTestProcessor(t *testing.T, cfg processor.Config) (*processor.Processor, *sql.DB) {
 	t.Helper()
 
@@ -85,6 +89,7 @@ func newRouterTestProcessor(t *testing.T, cfg processor.Config) (*processor.Proc
 	return proc, db
 }
 
+// TestRouter verifies route registration, Basic authentication enforcement, and HTTP method restrictions.
 func TestRouter(t *testing.T) {
 	router := newTestRouter(t)
 
@@ -128,6 +133,8 @@ func TestRouter(t *testing.T) {
 	}
 }
 
+// TestStatusReportsDatabaseFailureWhileHealthResponds verifies /status reports database_unavailable with HTTP 503
+// after the DB closes while /health still returns 200.
 func TestStatusReportsDatabaseFailureWhileHealthResponds(t *testing.T) {
 	proc, db := newRouterTestProcessor(t, processor.Config{})
 	router := mustRouter(t, config{}, proc)
@@ -147,6 +154,8 @@ func TestStatusReportsDatabaseFailureWhileHealthResponds(t *testing.T) {
 	}
 }
 
+// TestStatusReportsPendingRetryAndSharedAnchor verifies /status tracks retry backoff, anchor blockers, and recovery
+// without leaking credentials or local paths.
 func TestStatusReportsPendingRetryAndSharedAnchor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		anchor := filepath.Join(t.TempDir(), "mount.anchor")
@@ -211,6 +220,7 @@ func TestStatusReportsPendingRetryAndSharedAnchor(t *testing.T) {
 	})
 }
 
+// TestStatusReportsInotifyPathsWithoutNames verifies /status includes inotify counts without exposing configured paths.
 func TestStatusReportsInotifyPathsWithoutNames(t *testing.T) {
 	proc, _ := newRouterTestProcessor(t, processor.Config{})
 	var cfg inotify.Config
@@ -236,14 +246,22 @@ func TestStatusReportsInotifyPathsWithoutNames(t *testing.T) {
 // statusTestConfig is a target configuration that is its URL.
 type statusTestConfig string
 
+// BaseURL returns the raw URL string represented by c.
 func (c statusTestConfig) BaseURL() string { return string(c) }
-func (statusTestConfig) Validate() error   { return nil }
 
+// Validate reports the stub target config as valid for status tests.
+func (statusTestConfig) Validate() error { return nil }
+
+// statusTestTarget is a no-op autoscan.Target that always succeeds.
 type statusTestTarget struct{}
 
-func (statusTestTarget) Available(context.Context) error           { return nil }
+// Available reports the stub target as available.
+func (statusTestTarget) Available(context.Context) error { return nil }
+
+// Scan accepts any scan without error.
 func (statusTestTarget) Scan(context.Context, autoscan.Scan) error { return nil }
 
+// statusResponse mirrors the JSON payload returned by GET /status for test assertions.
 type statusResponse struct {
 	CanDeliver bool     `json:"can_deliver"`
 	Blockers   []string `json:"blockers"`
@@ -261,6 +279,7 @@ type statusResponse struct {
 	} `json:"inotify"`
 }
 
+// requestProcessorStatus sends GET /status, asserts wantCode and secret redaction, and decodes the response JSON.
 func requestProcessorStatus(t *testing.T, router http.Handler, wantCode int) statusResponse {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -280,6 +299,7 @@ func requestProcessorStatus(t *testing.T, router http.Handler, wantCode int) sta
 	return status
 }
 
+// TestNewTargetsRejectsInvalidConfiguration verifies newTargets returns an error naming the invalid target index.
 func TestNewTargetsRejectsInvalidConfiguration(t *testing.T) {
 	_, err := newTargets("plex", []plex.Config{{URL: "http://plex:32400"}, {URL: "plex:32400"}}, plex.New)
 	if err == nil || !strings.Contains(err.Error(), "plex-2") {
@@ -287,6 +307,7 @@ func TestNewTargetsRejectsInvalidConfiguration(t *testing.T) {
 	}
 }
 
+// TestBuildTargetsIncludesSilo verifies Silo target parsing, verbosity warnings, status labels, and URL validation.
 func TestBuildTargetsIncludesSilo(t *testing.T) {
 	const configYAML = `targets:
   silo:
@@ -328,6 +349,7 @@ func TestBuildTargetsIncludesSilo(t *testing.T) {
 	}
 }
 
+// TestIncompleteCredentialsDoNotProtectStatus verifies half-configured auth leaves /status accessible without error.
 func TestIncompleteCredentialsDoNotProtectStatus(t *testing.T) {
 	logs := captureLogs(t)
 	proc, _ := newRouterTestProcessor(t, processor.Config{})
@@ -338,6 +360,8 @@ func TestIncompleteCredentialsDoNotProtectStatus(t *testing.T) {
 	}
 }
 
+// TestTargetIDsDistinguishRepeatedURLsWithoutCredentials verifies duplicate target URLs receive distinct IDs that omit
+// URL credentials.
 func TestTargetIDsDistinguishRepeatedURLsWithoutCredentials(t *testing.T) {
 	server := plex.Config{URL: "http://user:secret@plex:32400"}
 	targets, err := newTargets("plex", []plex.Config{server, server}, plex.New)

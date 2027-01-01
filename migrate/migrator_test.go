@@ -11,9 +11,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// testMigrations embeds the SQL migration fixtures used by migrator tests.
+//
 //go:embed testdata
 var testMigrations embed.FS
 
+// TestMigrateReturnsCommitError verifies Migrate reports errors that occur during SQLite transaction commit.
 func TestMigrateReturnsCommitError(t *testing.T) {
 	// The migration inserts a row that breaks a deferred foreign key.
 	// SQLite checks a deferred foreign key at COMMIT, so only the commit fails.
@@ -35,6 +38,7 @@ func TestMigrateReturnsCommitError(t *testing.T) {
 	}
 }
 
+// TestMigrateReturnsVersionsReadError verifies Migrate propagates row iteration errors while reading applied versions.
 func TestMigrateReturnsVersionsReadError(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -65,6 +69,8 @@ func TestMigrateReturnsVersionsReadError(t *testing.T) {
 	}
 }
 
+// TestMigrateAppliesNewVersionsAfterExistingOnes verifies Migrate skips subdirectories and already-applied versions
+// while applying newly added migration files.
 func TestMigrateAppliesNewVersionsAfterExistingOnes(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {

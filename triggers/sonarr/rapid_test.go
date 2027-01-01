@@ -14,9 +14,12 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// fileEvent is the embedded Sonarr Download/EpisodeFileDelete JSON template used by Rapid tests.
+//
 //go:embed testdata/file-event.json.tmpl
 var fileEvent string
 
+// TestRapidDriveRelativeDownload verifies bare drive-letter paths return HTTP 400 unless a rewrite makes them absolute.
 func TestRapidDriveRelativeDownload(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		drive := rapid.StringMatching(`[a-zA-Z]:`).Draw(t, "drive")

@@ -46,13 +46,16 @@ var ErrNoLibrary = errors.New("folder is in no library of the target")
 // it like ErrNoLibrary, because a retry cannot help.
 var ErrFolderMissing = errors.New("folder does not exist on the target")
 
+// Rewrite defines a regular-expression search-and-replace rule for scan paths.
 type Rewrite struct {
 	From string `yaml:"from"`
 	To   string `yaml:"to"`
 }
 
+// Rewriter maps an input path to a rewritten path using compiled rewrite rules.
 type Rewriter func(string) string
 
+// compiledRewrite pairs a precompiled From regular expression with its replacement template.
 type compiledRewrite struct {
 	from *regexp.Regexp
 	to   string
@@ -84,6 +87,7 @@ func NewRewriter(rewriteRules []Rewrite) (Rewriter, error) {
 	return rewriter, nil
 }
 
+// Filterer reports whether a path is permitted by compiled include and exclude patterns.
 type Filterer func(string) bool
 
 // NewFilterer returns a Filterer that rejects a path that matches an exclude.
@@ -125,6 +129,7 @@ func compilePatterns(kind string, patterns []string) ([]*regexp.Regexp, error) {
 	return compiled, nil
 }
 
+// matchesAny reports whether input matches at least one compiled pattern.
 func matchesAny(patterns []*regexp.Regexp, input string) bool {
 	for _, re := range patterns {
 		if re.MatchString(input) {

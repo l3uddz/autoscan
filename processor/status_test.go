@@ -15,6 +15,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestStatusReadyAfterReconnectWithYoungScans verifies Status reports a target ready once its retry ends even while
+// queued scans are still younger than MinimumAge.
 func TestStatusReadyAfterReconnectWithYoungScans(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var failed atomic.Bool
@@ -45,6 +47,8 @@ func TestStatusReadyAfterReconnectWithYoungScans(t *testing.T) {
 	})
 }
 
+// TestStatusStopsWaitingForHungAnchorCheck verifies Status respects ctx deadlines on a shared hung anchor check while
+// returning the earlier queue snapshot.
 func TestStatusStopsWaitingForHungAnchorCheck(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		anchor := filepath.Join(t.TempDir(), "mount.anchor")
@@ -78,6 +82,8 @@ func TestStatusStopsWaitingForHungAnchorCheck(t *testing.T) {
 	})
 }
 
+// TestStatusReadsWhileAnotherProcessWrites verifies read-only queueStatus succeeds while another connection holds a
+// write lock.
 func TestStatusReadsWhileAnotherProcessWrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "autoscan.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate&_pragma=busy_timeout(100)")
@@ -106,6 +112,8 @@ func TestStatusReadsWhileAnotherProcessWrites(t *testing.T) {
 	}
 }
 
+// TestStatusReportsOnlyConfiguredTargetsWithStoredState verifies Status omits deleted target rows and redacts target
+// error details to public messages.
 func TestStatusReportsOnlyConfiguredTargetsWithStoredState(t *testing.T) {
 	proc := testProcessorWithConfig(t, Config{Targets: []Target{
 		{ID: "removed"}, {ID: "one", StatusLabel: "plex-1"}, {ID: "two", StatusLabel: "plex-2"},
@@ -133,6 +141,7 @@ func TestStatusReportsOnlyConfiguredTargetsWithStoredState(t *testing.T) {
 	}
 }
 
+// TestStatusReportsInvalidStoredScanTime verifies Status reports database_unavailable when a scan timestamp fails to scan.
 func TestStatusReportsInvalidStoredScanTime(t *testing.T) {
 	proc := testProcessorWithConfig(t, Config{Targets: []Target{{ID: "plex"}}})
 	if _, err := proc.store.db.Exec("INSERT INTO scan (folder, priority, time) VALUES ('show', 1, 'invalid')"); err != nil {

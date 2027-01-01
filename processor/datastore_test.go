@@ -15,11 +15,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// sqlGetScan fetches a single queued scan row by folder path for test assertions.
 const sqlGetScan = `
 SELECT folder, priority, time FROM scan
 WHERE folder = ?
 `
 
+// GetScan reads the stored scan row for folder.
 func (store *datastore) GetScan(folder string) (autoscan.Scan, error) {
 	row := store.db.QueryRow(sqlGetScan, folder)
 
@@ -29,6 +31,7 @@ func (store *datastore) GetScan(folder string) (autoscan.Scan, error) {
 	return scan, err
 }
 
+// pendingScans returns every scan row currently stored in store.
 func pendingScans(store *datastore) (scans []autoscan.Scan, err error) {
 	rows, err := store.db.Query(`SELECT folder, priority, time FROM scan`)
 	if err != nil {
@@ -45,6 +48,7 @@ func pendingScans(store *datastore) (scans []autoscan.Scan, err error) {
 	return scans, rows.Err()
 }
 
+// getDatastore creates an in-memory SQLite datastore configured with one default target for t.
 func getDatastore(t interface {
 	Helper()
 	Fatal(...any)
@@ -70,6 +74,7 @@ func getDatastore(t interface {
 	return ds
 }
 
+// TestUpsert verifies inserting scans and merging duplicates by preserving the maximum priority and timestamp.
 func TestUpsert(t *testing.T) {
 	type Test struct {
 		Name     string
@@ -157,6 +162,7 @@ func TestUpsert(t *testing.T) {
 	}
 }
 
+// TestGetAvailableScan verifies minimum-age filtering and full field retrieval for eligible scans.
 func TestGetAvailableScan(t *testing.T) {
 	type Test struct {
 		Name      string
@@ -232,6 +238,7 @@ func TestGetAvailableScan(t *testing.T) {
 	}
 }
 
+// TestCompleteDelivery verifies completing a delivery deletes only the delivered folder and leaves others queued.
 func TestCompleteDelivery(t *testing.T) {
 	type Test struct {
 		Name      string
@@ -282,6 +289,8 @@ func TestCompleteDelivery(t *testing.T) {
 	}
 }
 
+// TestScanRevisionMigrationKeepsPendingScans verifies upgrading from schema v1 preserves pending scans for every
+// configured target.
 func TestScanRevisionMigrationKeepsPendingScans(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -337,6 +346,8 @@ func TestScanRevisionMigrationKeepsPendingScans(t *testing.T) {
 	}
 }
 
+// TestQueuedScansSurviveAStartupWithoutTargets verifies starting with zero targets preserves queued scans for targets
+// added on a later start.
 func TestQueuedScansSurviveAStartupWithoutTargets(t *testing.T) {
 	store := getDatastore(t)
 	scan := autoscan.Scan{Folder: "queued", Time: time.Now().UTC().Add(-time.Hour)}
@@ -358,6 +369,8 @@ func TestQueuedScansSurviveAStartupWithoutTargets(t *testing.T) {
 	}
 }
 
+// TestGetAvailableScanComparesTimesAcrossOffsets verifies UTC normalization orders scan times accurately across time
+// zone offsets and fractional seconds.
 func TestGetAvailableScanComparesTimesAcrossOffsets(t *testing.T) {
 	plusOne := time.FixedZone("+01", 3600)
 	minusOne := time.FixedZone("-01", -3600)
@@ -426,6 +439,8 @@ func TestGetAvailableScanComparesTimesAcrossOffsets(t *testing.T) {
 	}
 }
 
+// TestStartupStoresEarlierScanTimesInUTC verifies newDatastore rewrites legacy non-UTC scan timestamps to UTC and
+// delivers them in chronological order.
 func TestStartupStoresEarlierScanTimesInUTC(t *testing.T) {
 	store := getDatastore(t)
 	legacy := []struct {
@@ -486,6 +501,7 @@ func TestStartupStoresEarlierScanTimesInUTC(t *testing.T) {
 	}
 }
 
+// TestConfigureTargetsRejectsMissingOrDuplicateID verifies configureTargets rejects empty and duplicate target IDs.
 func TestConfigureTargetsRejectsMissingOrDuplicateID(t *testing.T) {
 	store := getDatastore(t)
 	for _, id := range []string{"", "plex"} {
@@ -496,6 +512,7 @@ func TestConfigureTargetsRejectsMissingOrDuplicateID(t *testing.T) {
 	}
 }
 
+// TestGetAvailableScanReturnsCancellation verifies GetAvailableScan returns context.Canceled for a canceled context.
 func TestGetAvailableScanReturnsCancellation(t *testing.T) {
 	store := getDatastore(t)
 	ctx, cancel := context.WithCancel(t.Context())

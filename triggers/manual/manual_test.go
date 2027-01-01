@@ -14,6 +14,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestHandler verifies manual trigger dir validation, rewrites, Windows/UNC cleaning, and multi-directory batches.
 func TestHandler(t *testing.T) {
 	type Given struct {
 		Config Config
@@ -170,6 +171,7 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+// TestManualPageIsSelfContained verifies GET serves UTF-8 HTML with no external HTTP or HTTPS references.
 func TestManualPageIsSelfContained(t *testing.T) {
 	handler, err := New(Config{}, func(context.Context, ...autoscan.Scan) error { return nil })
 	if err != nil {

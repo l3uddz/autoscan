@@ -16,6 +16,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestRapidConcurrentUpdatesSurviveStaleDelivery verifies completing or dropping a stale scan revision leaves
+// concurrent updates intact with the maximum priority and newest timestamp.
 func TestRapidConcurrentUpdatesSurviveStaleDelivery(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		store := getDatastore(t)
@@ -72,6 +74,8 @@ func TestRapidConcurrentUpdatesSurviveStaleDelivery(t *testing.T) {
 	})
 }
 
+// TestRapidRetrySurvivesRestart verifies exponential target backoff schedules persist across processor restarts until
+// delivery succeeds.
 func TestRapidRetrySurvivesRestart(t *testing.T) {
 	original := log.Logger
 	log.Logger = zerolog.Nop()

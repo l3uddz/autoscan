@@ -17,6 +17,7 @@ import (
 	"github.com/l3uddz/autoscan/triggers/inotify"
 )
 
+// TestShutdownFinishesOpenRequests verifies shutdown waits for in-flight HTTP requests to complete before returning.
 func TestShutdownFinishesOpenRequests(t *testing.T) {
 	logs := captureLogs(t)
 	started := make(chan struct{})
@@ -70,6 +71,8 @@ func TestShutdownFinishesOpenRequests(t *testing.T) {
 	}
 }
 
+// TestShutdownStopsWaitingForProcessorAtDeadline verifies shutdown returns once ctx expires even if background workers
+// are still running.
 func TestShutdownStopsWaitingForProcessorAtDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
@@ -87,6 +90,8 @@ func TestShutdownStopsWaitingForProcessorAtDeadline(t *testing.T) {
 	}
 }
 
+// TestShutdownStopsEveryServerWhileOneWaits verifies shutdown closes all servers concurrently so idle listeners stop
+// accepting connections while another drains.
 func TestShutdownStopsEveryServerWhileOneWaits(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{})
@@ -144,6 +149,8 @@ func TestShutdownStopsEveryServerWhileOneWaits(t *testing.T) {
 	}
 }
 
+// TestScanStatsStopsOnCancel verifies scanStats exits immediately upon context cancellation without waiting for the
+// next ticker interval.
 func TestScanStatsStopsOnCancel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		proc, _ := newRouterTestProcessor(t, processor.Config{})
@@ -164,6 +171,8 @@ func TestScanStatsStopsOnCancel(t *testing.T) {
 	})
 }
 
+// TestScansRemainingCancelsWhileDBConnectionHeld verifies ScansRemaining honors context deadlines while the single
+// SQLite connection is locked in a transaction.
 func TestScansRemainingCancelsWhileDBConnectionHeld(t *testing.T) {
 	proc, db := newRouterTestProcessor(t, processor.Config{})
 	tx, err := db.Begin()
@@ -180,6 +189,8 @@ func TestScansRemainingCancelsWhileDBConnectionHeld(t *testing.T) {
 	}
 }
 
+// TestNewWatchersCollectsAllErrors verifies newWatchers aggregates initialization errors across every invalid inotify
+// configuration.
 func TestNewWatchersCollectsAllErrors(t *testing.T) {
 	configs := []inotify.Config{
 		{Paths: []inotify.PathConfig{{Path: ""}}},
@@ -195,6 +206,8 @@ func TestNewWatchersCollectsAllErrors(t *testing.T) {
 	}
 }
 
+// TestAddContextStopsAtDeadlineWhenDatabaseLocked verifies proc.Add respects a shorter context deadline instead of
+// blocking for the full SQLite busy_timeout.
 func TestAddContextStopsAtDeadlineWhenDatabaseLocked(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "autoscan.db")
 
@@ -239,6 +252,7 @@ func TestAddContextStopsAtDeadlineWhenDatabaseLocked(t *testing.T) {
 	}
 }
 
+// TestShutdownLimitsWaitForStuckWorkers verifies shutdown caps waiting on stuck workers at shutdownTimeout (8s).
 func TestShutdownLimitsWaitForStuckWorkers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
@@ -249,6 +263,8 @@ func TestShutdownLimitsWaitForStuckWorkers(t *testing.T) {
 	})
 }
 
+// TestBackgroundStatsRecoverAfterReadError verifies scanStats logs query errors and resumes reporting counts once the
+// scan table becomes available again.
 func TestBackgroundStatsRecoverAfterReadError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		logs := captureLogs(t)
@@ -279,6 +295,8 @@ func TestBackgroundStatsRecoverAfterReadError(t *testing.T) {
 	})
 }
 
+// TestZeroStatsIntervalDisablesLogging verifies startBackground completes cleanly without starting the stats ticker
+// when statsInterval is zero.
 func TestZeroStatsIntervalDisablesLogging(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		proc, _ := newRouterTestProcessor(t, processor.Config{})

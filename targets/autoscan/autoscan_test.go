@@ -14,6 +14,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestScanDoesNotLogURLPassword verifies failed and successful requests log redacted userinfo without exposing the password.
 func TestScanDoesNotLogURLPassword(t *testing.T) {
 	var fail atomic.Bool
 	fail.Store(true)
@@ -54,6 +55,7 @@ func TestScanDoesNotLogURLPassword(t *testing.T) {
 	}
 }
 
+// TestConfigValidate verifies Config.Validate accepts valid settings and rejects bad URLs or rewrite regexes.
 func TestConfigValidate(t *testing.T) {
 	if err := (Config{URL: "http://autoscan:3030"}).Validate(); err != nil {
 		t.Errorf("Validate() = %v for a valid configuration", err)
@@ -66,6 +68,7 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
+// TestAvailableOnlySendsCompleteCredentials verifies Basic Auth is sent only when both username and password are set.
 func TestAvailableOnlySendsCompleteCredentials(t *testing.T) {
 	for _, tc := range []struct {
 		user, pass string

@@ -21,6 +21,7 @@ import (
 // exit code and the side effects of a real autoscan process.
 const runMainEnv = "AUTOSCAN_TEST_RUN_MAIN"
 
+// TestMain runs main directly when runMainEnv is set so subprocess tests can exercise the CLI entry point.
 func TestMain(m *testing.M) {
 	if os.Getenv(runMainEnv) != "" {
 		main()
@@ -36,6 +37,7 @@ func runHealthcheckProcess(t *testing.T, home string, env []string, args ...stri
 	return runProcess(t, home, env, append([]string{"--healthcheck"}, args...)...)
 }
 
+// runProcess executes the test binary in main mode with an isolated environment and returns exit code and output.
 func runProcess(t *testing.T, home string, env []string, args ...string) (int, string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
@@ -52,6 +54,7 @@ func runProcess(t *testing.T, home string, env []string, args ...string) (int, s
 	return cmd.ProcessState.ExitCode(), output.String()
 }
 
+// writeTestConfig writes content to a temporary config.yml file and returns its path.
 func writeTestConfig(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yml")
@@ -86,6 +89,7 @@ func healthOnly(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// TestHealthcheckFindsListenAddress verifies healthcheck probes IPv4, IPv6, wildcard, and explicit-port listeners.
 func TestHealthcheckFindsListenAddress(t *testing.T) {
 	for name, tc := range map[string]struct {
 		listen string
@@ -153,6 +157,8 @@ func TestHealthcheckIgnoresProxy(t *testing.T) {
 	}
 }
 
+// TestHealthcheckFailsWithoutHealthyAnswer verifies non-200 statuses, redirects, and timeouts fail within Docker's
+// 10s healthcheck budget.
 func TestHealthcheckFailsWithoutHealthyAnswer(t *testing.T) {
 	t.Parallel()
 	for name, handler := range map[string]http.HandlerFunc{
@@ -179,6 +185,7 @@ func TestHealthcheckFailsWithoutHealthyAnswer(t *testing.T) {
 	}
 }
 
+// TestHealthcheckChecksEveryHost verifies healthcheck fails and names the unreachable host when one listener is down.
 func TestHealthcheckChecksEveryHost(t *testing.T) {
 	port := listenTest(t, "127.0.0.1:0", healthOnly)
 	// Nothing listens on the second address.
@@ -193,6 +200,7 @@ func TestHealthcheckChecksEveryHost(t *testing.T) {
 	}
 }
 
+// TestHealthcheckHealthyWhileServerWaitsForConfig verifies a missing or empty config exits healthy immediately.
 func TestHealthcheckHealthyWhileServerWaitsForConfig(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "config.yml")
 	for name, path := range map[string]string{
@@ -242,6 +250,7 @@ func TestHealthcheckRejectsInvalidConfigWithoutItsValues(t *testing.T) {
 	}
 }
 
+// TestHealthcheckFailsIfConfigCannotBeRead verifies unreadable config paths fail with an open-config error.
 func TestHealthcheckFailsIfConfigCannotBeRead(t *testing.T) {
 	// The parent of this path is a file, so the server stops with an error.
 	path := filepath.Join(writeTestConfig(t, "port: 1\n"), "config.yml")
@@ -251,6 +260,8 @@ func TestHealthcheckFailsIfConfigCannotBeRead(t *testing.T) {
 	expectUnhealthy(t, "--config", path)
 }
 
+// TestHealthcheckUsesDefaultConfigWithoutSideEffects verifies default config lookup creates no directories or files
+// and validates existing default config.
 func TestHealthcheckUsesDefaultConfigWithoutSideEffects(t *testing.T) {
 	home := t.TempDir()
 	configHome := filepath.Join(home, "xdg")
@@ -301,6 +312,7 @@ func TestHealthcheckUsesDefaultConfigWithoutSideEffects(t *testing.T) {
 	}
 }
 
+// expectUnhealthy runs healthcheck in a subprocess, asserts exit code 1 with an unhealthy prefix, and returns output.
 func expectUnhealthy(t *testing.T, args ...string) string {
 	t.Helper()
 	code, output := runHealthcheckProcess(t, t.TempDir(), nil, args...)
@@ -326,6 +338,7 @@ func listFiles(t *testing.T, dir string) []string {
 	return files
 }
 
+// TestHealthcheckReportsHTTPStatus verifies healthcheck reports non-200 HTTP status codes and context cancellation.
 func TestHealthcheckReportsHTTPStatus(t *testing.T) {
 	port := listenTest(t, "127.0.0.1:0", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)

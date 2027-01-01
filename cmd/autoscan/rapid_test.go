@@ -9,6 +9,8 @@ import (
 	"pgregory.net/rapid"
 )
 
+// TestRapidConfigDurationCompatibility verifies bare nanosecond integers, Go duration strings, merged overrides,
+// defaults, and negative-duration warnings agree across generated values.
 func TestRapidConfigDurationCompatibility(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		ns := rapid.Int64().Draw(t, "nanoseconds")
@@ -31,6 +33,8 @@ func TestRapidConfigDurationCompatibility(t *testing.T) {
 	})
 }
 
+// TestRapidConfigRejectsConflictingRoutes verifies parseConfig accepts distinct webhook routes and rejects duplicate,
+// leading-slash, manual-reserved, and pattern-character names.
 func TestRapidConfigRejectsConflictingRoutes(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		name := rapid.StringMatching(`[a-z]{1,8}/[a-z]{1,8}`).Draw(t, "route")

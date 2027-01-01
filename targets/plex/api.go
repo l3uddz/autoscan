@@ -13,10 +13,12 @@ import (
 	"github.com/l3uddz/autoscan/targets/internal/media"
 )
 
+// apiClient talks to a Plex Media Server's HTTP API using an X-Plex-Token header.
 type apiClient struct {
 	http *httpapi.Client
 }
 
+// newAPIClient creates a Plex apiClient configured for baseURL and token.
 func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, error) {
 	client, err := httpapi.New(httpapi.Config{
 		BaseURL: baseURL,
@@ -29,6 +31,7 @@ func newAPIClient(baseURL string, token string, log zerolog.Logger) (apiClient, 
 	return apiClient{http: client}, err
 }
 
+// Version queries the Plex root endpoint and returns the server version string.
 func (c apiClient) Version(ctx context.Context) (string, error) {
 	var resp struct {
 		MediaContainer struct {
@@ -51,6 +54,7 @@ func (c apiClient) Available(ctx context.Context) error {
 	return err
 }
 
+// Libraries fetches Plex library sections and flattens each section's locations into media.Library entries.
 func (c apiClient) Libraries(ctx context.Context) ([]media.Library, error) {
 	var resp struct {
 		MediaContainer struct {
