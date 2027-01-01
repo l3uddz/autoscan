@@ -128,7 +128,9 @@ A lint failure fails the `build` job.
 - `golangci-lint run` runs the full curated suite in `.golangci.yml` (including
   `go vet`, `staticcheck` all, `unused`, `unparam`, `errcheck`, `gosec`,
   `noctx`, `contextcheck`, `gocritic`, `modernize`, `revive`, `godoclint`,
-  `gocognit`, `gocyclo`, and `nestif`).
+  `gocognit`, `gocyclo`, and `nestif`) on the active OS and the alternate OS
+  (`GOOS=windows` on Unix, `GOOS=linux` on Windows) so build-tagged files such
+  as `triggers/inotify/fileid_other.go` are checked too.
 - `godoclint` runs `require-doc` with `ignore-unexported: false`, requiring doc
   comments on every exported and unexported Go declaration, including tests.
 - `gocognit` and `gocyclo` fail a production function with a cognitive or

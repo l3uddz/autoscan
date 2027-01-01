@@ -40,11 +40,13 @@ run = "golangci-lint fmt"
 
 [tasks.lint]
 description = "Check formatting, run golangci-lint, and check for unreachable code"
-# fmt --diff fails on a file that needs formatting. deadcode exits 0 even when
-# it reports unreachable functions, so fail when it produces any output.
+# fmt --diff fails on a file that needs formatting. The alternate-OS run checks
+# build-tagged files such as triggers/inotify/fileid_other.go (!unix). deadcode
+# exits 0 even when it reports unreachable functions, so fail on any output.
 run = [
   "golangci-lint fmt --diff",
   "golangci-lint run",
+  'if [ "$(go env GOOS)" = "windows" ]; then GOOS=linux golangci-lint run; else GOOS=windows golangci-lint run; fi',
   'out="$(deadcode ./cmd/autoscan)" && if [ -n "$out" ]; then printf "%s\n" "$out" >&2; exit 1; fi',
 ]
 

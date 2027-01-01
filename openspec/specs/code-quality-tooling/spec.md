@@ -28,11 +28,15 @@ Local development and CI SHALL use the Go, `golangci-lint`, `deadcode`, and `gor
 - **THEN** `.golangci.yml` does not force removal of cross-platform type conversions required by `darwin`
 
 ### Requirement: Go Declaration Documentation Gate
-`mise run lint` SHALL run `godoclint` with `default: none`, `enable: [require-doc]`, and `ignore-unexported: false` across all Go files, including unexported declarations and `_test.go` files, without inline `//nolint` suppressions.
+`mise run lint` SHALL run `godoclint` with `default: none`, `enable: [require-doc]`, and `ignore-unexported: false` across the active OS and the alternate OS (`GOOS=windows` on Unix, `GOOS=linux` on Windows), including unexported declarations and `_test.go` files, without inline `//nolint` suppressions.
 
 #### Scenario: Undocumented Go declaration fails lint
 - **WHEN** any exported or unexported Go declaration in production or `_test.go` code lacks a doc comment
 - **THEN** `godoclint` (`require-doc`) fails `mise run lint`
+
+#### Scenario: Undocumented non-Unix build-tagged declaration fails lint on Unix
+- **WHEN** a Go declaration behind `//go:build !unix` lacks a doc comment and `mise run lint` runs on Linux
+- **THEN** the `GOOS=windows` `golangci-lint run` pass fails `mise run lint`
 
 ### Requirement: Whole-Program Dead Code Gate
 `mise run lint` SHALL run `deadcode ./cmd/autoscan` to verify that no non-generated production function compiled in the active build configuration is unreachable from `main()`.
