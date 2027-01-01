@@ -355,27 +355,41 @@ func collectFuncDocComments(file *ast.File) map[*ast.Comment]*ast.FuncDecl {
 	return out
 }
 
-// collectExecFuncs records each function declaration that contains executable
-// statements, along with its executable code lines, so missing coverprofile
-// instrumentation cannot silently pass as covered.
+// collectExecFuncs records every top-level function declaration and
+// package-level function literal that contains executable statements, along
+// with its executable code lines, so missing coverprofile instrumentation
+// cannot silently pass as covered.
 func collectExecFuncs(fset *token.FileSet, file *ast.File, codeLines map[int]bool) []execFuncRange {
 	var funcs []execFuncRange
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
+	ast.Inspect(file, func(n ast.Node) bool {
+		body := funcBody(n)
+		if body == nil {
+			return true
 		}
-		execLines := collectBodyExecLines(fset, fn.Body, codeLines)
-		if len(execLines) == 0 {
-			continue
+		execLines := collectBodyExecLines(fset, body, codeLines)
+		if len(execLines) > 0 {
+			funcs = append(funcs, execFuncRange{
+				StartLine: fset.Position(n.Pos()).Line,
+				EndLine:   fset.Position(n.End()).Line,
+				ExecLines: execLines,
+			})
 		}
-		funcs = append(funcs, execFuncRange{
-			StartLine: fset.Position(fn.Pos()).Line,
-			EndLine:   fset.Position(fn.End()).Line,
-			ExecLines: execLines,
-		})
-	}
+		return false
+	})
 	return funcs
+}
+
+// funcBody returns the body block of a function declaration or function
+// literal, or nil for any other AST node or bodyless declaration.
+func funcBody(n ast.Node) *ast.BlockStmt {
+	switch fn := n.(type) {
+	case *ast.FuncDecl:
+		return fn.Body
+	case *ast.FuncLit:
+		return fn.Body
+	default:
+		return nil
+	}
 }
 
 // collectBodyExecLines collects sorted code lines belonging to executable
@@ -497,13 +511,8 @@ func funcOpeningOnLine(fset *token.FileSet, file *ast.File, line int) (ast.Node,
 // funcBodyLbrace returns the opening brace position of a function declaration
 // or function literal that has a body.
 func funcBodyLbrace(n ast.Node) (token.Pos, bool) {
-	switch fn := n.(type) {
-	case *ast.FuncDecl:
-		if fn.Body != nil {
-			return fn.Body.Lbrace, true
-		}
-	case *ast.FuncLit:
-		return fn.Body.Lbrace, true
+	if body := funcBody(n); body != nil {
+		return body.Lbrace, true
 	}
 	return token.NoPos, false
 }

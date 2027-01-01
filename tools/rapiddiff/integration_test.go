@@ -201,12 +201,18 @@ func TestUnitOnly(t *testing.T) {
 	_ = os.RemoveAll(filepath.Join(tempRepo, "initonly"))
 
 	// 8. TestMain exiting early with os.Exit(0) produces a header-only coverprofile
-	//    and must FAIL rather than treating missing blocks as covered.
+	//    and must FAIL for both FuncDecl and package-level FuncLit rather than
+	//    treating missing blocks as covered.
 	writeFile(t, filepath.Join(tempRepo, "earlyexit", "earlyexit.go"), `package earlyexit
 
 // Run computes a value.
 func Run() int {
 	return 7
+}
+
+// RunLit is a package-level function literal.
+var RunLit = func() int {
+	return 9
 }
 `)
 	writeFile(t, filepath.Join(tempRepo, "earlyexit", "earlyexit_test.go"), `package earlyexit
@@ -222,8 +228,8 @@ func TestMain(m *testing.M) {
 }
 `)
 	out, err = runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
-	if err == nil || !strings.Contains(out, "earlyexit/earlyexit.go:5 (func Run)") {
-		t.Fatalf("expected TestMain early exit header-only profile to fail at earlyexit/earlyexit.go:5, got err=%v:\n%s", err, out)
+	if err == nil || !strings.Contains(out, "earlyexit/earlyexit.go:5 (func Run)") || !strings.Contains(out, "earlyexit/earlyexit.go:10: return 9") {
+		t.Fatalf("expected TestMain early exit header-only profile to fail at lines 5 and 10, got err=%v:\n%s", err, out)
 	}
 	_ = os.RemoveAll(filepath.Join(tempRepo, "earlyexit"))
 
@@ -374,9 +380,10 @@ func stageLocalModule(t *testing.T, repoRoot, modPath, dstDir string) {
 	if _, err := os.Stat(srcDir); err != nil {
 		cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", modPath)
 		cmd.Dir = repoRoot
+		cmd.Env = withEnvVar(os.Environ(), "GOPROXY", "off")
 		out, listErr := cmd.CombinedOutput()
 		if listErr != nil {
-			t.Fatalf("resolve local module %s: %v\n%s", modPath, listErr, out)
+			t.Fatalf("resolve local module %s offline: %v\n%s", modPath, listErr, out)
 		}
 		srcDir = strings.TrimSpace(string(out))
 	}
@@ -479,6 +486,20 @@ func runHook(t *testing.T, dir, emptyModCache, stdinData string) (string, error)
 	cmd.Env = hideMiseOnlyFromPath(t, env)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// withEnvVar returns a copy of env with key set to value (replacing any
+// existing entry for key).
+func withEnvVar(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, prefix+value)
 }
 
 // offlineGoEnv strips GOFLAGS and forces GOPROXY=off with an empty GOMODCACHE

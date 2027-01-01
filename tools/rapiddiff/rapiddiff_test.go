@@ -448,11 +448,13 @@ func TestCoverageAndDiffBoundaryCases(t *testing.T) {
 
 	// Unmeasured function boundary cases: non-func decl and bodyless func before
 	// executable funcs, non-executable stmt before multi-line executable stmt,
-	// exact ExecLines membership, and block StartLine/EndLine boundaries.
+	// package-level function literals (empty and executable), exact ExecLines
+	// membership, and block StartLine/EndLine boundaries.
 	execSrc := strings.Join([]string{
 		"package execdemo",
 		"type stub struct{}",
 		"func extern()",
+		"var emptyLit = func() {}",
 		"func DeclOnly() {",
 		"\ttype t struct{}",
 		"\tconst c = 1",
@@ -467,40 +469,47 @@ func TestCoverageAndDiffBoundaryCases(t *testing.T) {
 		"\treturn 1 +",
 		"\t\t2",
 		"}",
+		"var PkgLit = func() int {",
+		"\treturn 9",
+		"}",
 	}, "\n") + "\n"
 	execAnalysis, err := analyzeProdFile("exec.go", []byte(execSrc))
 	if err != nil {
 		t.Fatalf("analyzeProdFile exec.go: %v", err)
 	}
-	if len(execAnalysis.ExecFuncs) != 2 || execAnalysis.ExecFuncs[0].StartLine != 9 || execAnalysis.ExecFuncs[1].StartLine != 13 {
+	if len(execAnalysis.ExecFuncs) != 3 || execAnalysis.ExecFuncs[0].StartLine != 10 || execAnalysis.ExecFuncs[1].StartLine != 14 || execAnalysis.ExecFuncs[2].StartLine != 19 {
 		t.Fatalf("unexpected ExecFuncs: %+v", execAnalysis.ExecFuncs)
 	}
-	if len(execAnalysis.ExecFuncs[0].ExecLines) != 2 || execAnalysis.ExecFuncs[0].ExecLines[0] != 10 || execAnalysis.ExecFuncs[0].ExecLines[1] != 11 {
-		t.Fatalf("First ExecLines = %v, want [10 11]", execAnalysis.ExecFuncs[0].ExecLines)
+	if len(execAnalysis.ExecFuncs[0].ExecLines) != 2 || execAnalysis.ExecFuncs[0].ExecLines[0] != 11 || execAnalysis.ExecFuncs[0].ExecLines[1] != 12 {
+		t.Fatalf("First ExecLines = %v, want [11 12]", execAnalysis.ExecFuncs[0].ExecLines)
 	}
-	if len(execAnalysis.ExecFuncs[1].ExecLines) != 2 || execAnalysis.ExecFuncs[1].ExecLines[0] != 15 || execAnalysis.ExecFuncs[1].ExecLines[1] != 16 {
-		t.Fatalf("Second ExecLines = %v, want [15 16]", execAnalysis.ExecFuncs[1].ExecLines)
+	if len(execAnalysis.ExecFuncs[1].ExecLines) != 2 || execAnalysis.ExecFuncs[1].ExecLines[0] != 16 || execAnalysis.ExecFuncs[1].ExecLines[1] != 17 {
+		t.Fatalf("Second ExecLines = %v, want [16 17]", execAnalysis.ExecFuncs[1].ExecLines)
 	}
-	// Block strictly inside First (line 9-12) must NOT count as instrumenting Second (lines 13-17).
+	if len(execAnalysis.ExecFuncs[2].ExecLines) != 1 || execAnalysis.ExecFuncs[2].ExecLines[0] != 20 {
+		t.Fatalf("PkgLit ExecLines = %v, want [20]", execAnalysis.ExecFuncs[2].ExecLines)
+	}
+	// Block strictly inside First (line 10-13) must NOT count as instrumenting
+	// Second (lines 14-18) or package-level PkgLit (lines 19-21).
 	onlyFirstBlock := map[blockKey]coverBlock{
-		{File: "exec.go", StartLine: 9, StartCol: 1, EndLine: 12, EndCol: 1}: {
-			Key:   blockKey{File: "exec.go", StartLine: 9, StartCol: 1, EndLine: 12, EndCol: 1},
+		{File: "exec.go", StartLine: 10, StartCol: 1, EndLine: 13, EndCol: 1}: {
+			Key:   blockKey{File: "exec.go", StartLine: 10, StartCol: 1, EndLine: 13, EndCol: 1},
 			Count: 1,
 		},
 	}
 	repUnmeasured := evaluateCoverage(
 		map[string]string{"exec.go": "mod/exec"},
-		map[string][]lineRange{"exec.go": {{Start: 4, End: 7}, {Start: 10, End: 11}, {Start: 15, End: 16}}},
+		map[string][]lineRange{"exec.go": {{Start: 4, End: 8}, {Start: 11, End: 12}, {Start: 16, End: 17}, {Start: 20, End: 20}}},
 		onlyFirstBlock,
 		map[string]*fileAnalysis{"exec.go": execAnalysis},
 	)
-	if len(repUnmeasured.Uncovered) != 1 || repUnmeasured.Uncovered[0].StartLine != 15 || repUnmeasured.Uncovered[0].EndLine != 16 {
-		t.Fatalf("expected only Second lines 15-16 unmeasured, got %+v", repUnmeasured.Uncovered)
+	if len(repUnmeasured.Uncovered) != 2 || repUnmeasured.Uncovered[0].StartLine != 16 || repUnmeasured.Uncovered[0].EndLine != 17 || repUnmeasured.Uncovered[1].StartLine != 20 || repUnmeasured.Uncovered[1].EndLine != 20 {
+		t.Fatalf("expected Second lines 16-17 and PkgLit line 20 unmeasured, got %+v", repUnmeasured.Uncovered)
 	}
-	if !hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 17}}}, 13, 17) || hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 18}}}, 13, 17) {
+	if !hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 18}}}, 14, 18) || hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 19}}}, 14, 18) {
 		t.Fatalf("hasBlockInRange upper boundary mismatch")
 	}
-	if !hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 13}}}, 13, 17) || hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 12}}}, 13, 17) {
+	if !hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 14}}}, 14, 18) || hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 13}}}, 14, 18) {
 		t.Fatalf("hasBlockInRange lower boundary mismatch")
 	}
 }
