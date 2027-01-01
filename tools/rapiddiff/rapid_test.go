@@ -143,6 +143,7 @@ func TestRapidUnifiedDiffAndExclusions(t *testing.T) {
 		for _, badDiff := range []string{
 			"+++ b/a.go\n@@ -1\n",
 			"+++ b/a.go\n@@ bad\n",
+			"+++ b/a.go\n@@ bad +1 @@\n",
 			"+++ b/a.go\n@@ -1 +x @@\n",
 			"+++ b/a.go\n@@ -1 +-1,1 @@\n",
 			"+++ b/a.go\n@@ -1 +1,bad @@\n",
@@ -151,6 +152,33 @@ func TestRapidUnifiedDiffAndExclusions(t *testing.T) {
 			if _, err := parseUnifiedDiff(strings.NewReader(badDiff)); err == nil {
 				rt.Fatalf("expected error for malformed diff %q", badDiff)
 			}
+		}
+		// Added raw string line starting with "++ b/other.go" becomes "+++ b/other.go"
+		// inside a hunk and must NOT switch currentFile away from a.go.
+		rawDiff := strings.Join([]string{
+			"diff --git a/a.go b/a.go",
+			"+++ b/a.go",
+			"@@ -2,1 +2,2 @@",
+			"-old",
+			`\ No newline at end of file`,
+			"+++ b/other.go",
+			"+line3",
+			"@@ -10,1 +11,1 @@",
+			"",
+			"@@ -20,2 +21,2 @@",
+			" context",
+			"-old22",
+			"+new22",
+		}, "\n") + "\n"
+		rawParsed, err := parseUnifiedDiff(strings.NewReader(rawDiff))
+		if err != nil {
+			rt.Fatalf("parseUnifiedDiff raw string diff failed: %v", err)
+		}
+		if _, leaked := rawParsed["other.go"]; leaked {
+			rt.Fatalf("added '+++ b/other.go' line leaked as target file header: %v", rawParsed)
+		}
+		if !lineInRanges(2, rawParsed["a.go"]) || !lineInRanges(3, rawParsed["a.go"]) || !lineInRanges(11, rawParsed["a.go"]) || !lineInRanges(22, rawParsed["a.go"]) {
+			rt.Fatalf("expected a.go lines 2, 3, 11, and 22, got %v", rawParsed["a.go"])
 		}
 		// +0,0 is a valid pure deletion header when deleting an entire file.
 		if got, err := parseUnifiedDiff(strings.NewReader("+++ b/a.go\n@@ -1,2 +0,0 @@\n")); err != nil || len(got) != 0 {
@@ -195,6 +223,7 @@ func TestRapidDirectiveAuditAndSuppression(t *testing.T) {
 			"unregistered-default",
 			"unregistered-alias",
 			"unregistered-dot",
+			"unregistered-paren",
 		}).Draw(rt, "badKind")
 
 		validProd := fmt.Sprintf(`package sample
@@ -242,7 +271,33 @@ type Box[E any] struct{}
 
 // Unwrap returns zero.
 func (Box[E]) Unwrap() int { return 0 }
-`, reason, reason, mutator, reason, mutator, reason, reason, reason, reason)
+
+// norapid: %s
+// DocFirst verifies a //norapid directive above prose doc lines still binds to the function.
+func DocFirst() int {
+	type localT struct{}
+	var _ localT
+	;
+	return 7
+}
+
+// EmptyBody has no executable statements.
+func EmptyBody() {}
+
+// InlineNomutant verifies an own-line //norapid above a statement with an inline //nomutant
+// attaches to that statement rather than skipping to the next line, while stacked own-line
+// directives above a statement attach to that statement.
+func InlineNomutant(v int) int {
+	//norapid: %s
+	x := 1 //nomutant:all %s
+	//norapid: %s
+	//nomutant:conditionals-negation %s
+	if v > 0 {
+		return x + v
+	}
+	return x
+}
+`, reason, reason, mutator, reason, mutator, reason, reason, reason, reason, reason, reason, reason, reason, reason)
 
 		analysis, err := analyzeProdFile("sample/valid.go", []byte(validProd))
 		if err != nil {
@@ -256,6 +311,12 @@ func (Box[E]) Unwrap() int { return 0 }
 		}
 		if analysis.SuppressedLines[16] == "" || analysis.SuppressedLines[19] == "" || analysis.SuppressedLines[20] == "" || analysis.SuppressedLines[23] == "" || analysis.SuppressedLines[27] == "" {
 			rt.Fatalf("expected OwnLine stacked/inline-multiline/closure/if suppressions, got %v", analysis.SuppressedLines)
+		}
+		if analysis.SuppressedLines[50] == "" || analysis.SuppressedLines[54] == "" {
+			rt.Fatalf("expected DocFirst doc-comment directive to suppress lines 50-54, got %v", analysis.SuppressedLines)
+		}
+		if analysis.SuppressedLines[64] == "" || analysis.SuppressedLines[67] == "" || analysis.SuppressedLines[68] == "" || analysis.SuppressedLines[70] != "" {
+			rt.Fatalf("expected InlineNomutant line 64 and stacked if lines 67-68 suppressed, line 70 NOT suppressed, got %v", analysis.SuppressedLines)
 		}
 		if analysis.CodeLines[17] {
 			rt.Fatalf("comment-only line 17 must not be marked as code line")
@@ -364,8 +425,6 @@ func TestOtherCalls(t *testing.T) {
 		walkDir := t.TempDir()
 		_ = os.MkdirAll(filepath.Join(walkDir, "excluded"), 0o755)
 		_ = os.WriteFile(filepath.Join(walkDir, "excluded", "skip.go"), []byte("package skip\nfunc f() {\n\t//norapid\n}\n"), 0o600)
-		exPat, _ := loadExcludePatterns("")
-		_ = exPat
 		cfgWalk := filepath.Join(walkDir, ".gremlins.yaml")
 		_ = os.WriteFile(cfgWalk, []byte("unleash:\n  exclude-files:\n    - '^excluded/'\n"), 0o600)
 		walkPatterns, _ := loadExcludePatterns(cfgWalk)
@@ -430,6 +489,8 @@ func buildInvalidFixture(badKind string) (string, string) {
 		return "sub/bad_test.go", "package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestProp(t *testing.T) { rapid.Check(t, func(t *rapid.T) {}) }\n"
 	case "unregistered-alias":
 		return "sub/bad_test.go", "package sample\nimport (\n\t\"testing\"\n\trp \"pgregory.net/rapid\"\n)\nfunc TestPropAlias(t *testing.T) { _ = rp.MakeCheck(func(t *rp.T) {}) }\n"
+	case "unregistered-paren":
+		return "sub/bad_test.go", "package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestPropParen(t *testing.T) { (rapid.Check)(t, func(t *rapid.T) {}) }\n"
 	default:
 		return "sub/bad_test.go", "package sample\nimport (\n\t\"testing\"\n\t. \"pgregory.net/rapid\"\n)\nfunc TestPropDot(t *testing.T) { Check(t, func(t *T) {}) }\n"
 	}
@@ -475,6 +536,7 @@ func TestRapidCoverProfileAndFallbackEvaluation(t *testing.T) {
 				ImportPath:     modPath + "/core",
 				Module:         &goModule{Path: modPath},
 				GoFiles:        []string{"core.go"},
+				CgoFiles:       []string{"cgo.go"},
 				IgnoredGoFiles: []string{"other_windows.go", "other_windows_test.go"},
 				TestGoFiles:    []string{"core_test.go"},
 			},
@@ -525,9 +587,13 @@ func TestRapidCoverProfileAndFallbackEvaluation(t *testing.T) {
 		}
 
 		// 3. Phase 1 evaluate: line 5 covered, line 7 uncovered (needs fallback), line 9 suppressed.
+		//    Also include a zero-Rapid startup-only run claiming count=99 for lines 6-7 to prove
+		//    binaries with zero completed properties are never credited as Rapid coverage.
 		events1 := filepath.Join(dir, "events1.json")
 		okEventStream := buildRapidEventStream(modPath+"/core", "TestRapidCore", checks)
 		_ = os.WriteFile(events1, []byte(okEventStream), 0o600)
+		startupEvents := filepath.Join(dir, "startup_events.json")
+		_ = os.WriteFile(startupEvents, []byte(`{"Action":"start","Package":"example.com/demo/startup"}`+"\n"+`{"Action":"pass","Package":"example.com/demo/startup"}`+"\n"), 0o600)
 
 		cov1 := filepath.Join(dir, "cov1.out")
 		cov1Text := strings.Join([]string{
@@ -537,6 +603,14 @@ func TestRapidCoverProfileAndFallbackEvaluation(t *testing.T) {
 			modPath + "/core/core.go:9.2,10.1 1 0",
 		}, "\n") + "\n"
 		_ = os.WriteFile(cov1, []byte(cov1Text), 0o600)
+		startupCov := filepath.Join(dir, "startup.cov")
+		_ = os.WriteFile(startupCov, []byte("mode: count\n"+modPath+"/core/core.go:6.2,8.1 1 99\n"), 0o600)
+
+		runs1Path := filepath.Join(dir, "runs1.jsonl")
+		writeRunsManifestFile(t, runs1Path, []testRunRecord{
+			{Package: modPath + "/startup", Events: startupEvents, Cover: startupCov},
+			{Package: modPath + "/core", Events: events1, Cover: cov1},
+		})
 
 		fallbackPath := filepath.Join(dir, "fallback.json")
 		eval1Args := []string{
@@ -544,8 +618,7 @@ func TestRapidCoverProfileAndFallbackEvaluation(t *testing.T) {
 			"-dir=" + dir,
 			"-diff=" + diffFile,
 			"-packages=" + pkgsFile,
-			"-events=" + events1,
-			"-cover=" + cov1,
+			"-runs=" + runs1Path,
 			fmt.Sprintf("-rapid-checks=%d", checks),
 		}
 		if includeFallback {
@@ -589,6 +662,13 @@ func TestRapidCoverProfileAndFallbackEvaluation(t *testing.T) {
 		cov2Text := fmt.Sprintf("mode: count\n%s/core/core.go:6.2,8.1 1 %d\n", modPath, phase2Count)
 		_ = os.WriteFile(cov2, []byte(cov2Text), 0o600)
 
+		runs2Path := filepath.Join(dir, "runs2.jsonl")
+		writeRunsManifestFile(t, runs2Path, []testRunRecord{
+			{Package: modPath + "/startup", Events: startupEvents, Cover: startupCov},
+			{Package: modPath + "/core", Events: events1, Cover: cov1},
+			{Package: modPath + "/consumer", Events: events2, Cover: cov2},
+		})
+
 		outBuf.Reset()
 		errBuf.Reset()
 		eval2Args := []string{
@@ -596,8 +676,7 @@ func TestRapidCoverProfileAndFallbackEvaluation(t *testing.T) {
 			"-dir=" + dir,
 			"-diff=" + diffFile,
 			"-packages=" + pkgsFile,
-			"-events=" + events1 + "," + events2,
-			"-cover=" + cov1 + "," + cov2,
+			"-runs=" + runs2Path,
 			fmt.Sprintf("-rapid-checks=%d", checks),
 			"-final",
 		}
@@ -660,8 +739,27 @@ func buildRapidEventStream(pkg, testName string, checks int) string {
 	return buf.String()
 }
 
+// writeRunsManifestFile writes a JSONL manifest of testRunRecord entries with
+// a blank line to exercise blank-line skipping in parseRunsManifest.
+func writeRunsManifestFile(t *testing.T, path string, runs []testRunRecord) {
+	t.Helper()
+	var buf strings.Builder
+	buf.WriteByte('\n')
+	for _, r := range runs {
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatalf("marshal run record: %v", err)
+		}
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	if err := os.WriteFile(path, []byte(buf.String()), 0o600); err != nil {
+		t.Fatalf("write runs manifest: %v", err)
+	}
+}
+
 // TestRapidEventAndCLIErrorPaths verifies validateRapidEvents, parseCoverProfile,
-// and runCLI reject malformed inputs, skips, incomplete tests, and I/O errors.
+// parseRunsManifest, unmeasured-function detection, and runCLI error paths.
 func TestRapidEventAndCLIErrorPaths(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		checks := rapid.IntRange(5, 50).Draw(rt, "checks")
@@ -670,37 +768,43 @@ func TestRapidEventAndCLIErrorPaths(t *testing.T) {
 		// Failed test event.
 		failJSON := `{"Action":"output","Package":"p","Test":"TestRapidA","Output":"boom\n"}` + "\n" +
 			`{"Action":"fail","Package":"p","Test":"TestRapidA"}` + "\n"
-		if err := validateRapidEvents(strings.NewReader(failJSON), checks); err == nil || !strings.Contains(err.Error(), "boom") {
+		if _, err := validateRapidEvents(strings.NewReader(failJSON), checks); err == nil || !strings.Contains(err.Error(), "boom") {
 			rt.Fatalf("expected failure output, got %v", err)
 		}
 
 		// Skipped test and skipped package.
 		skipTest := `{"Action":"skip","Package":"p","Test":"TestRapidA"}` + "\n"
-		if err := validateRapidEvents(strings.NewReader(skipTest), checks); err == nil || !strings.Contains(err.Error(), "TestRapidA") {
+		if _, err := validateRapidEvents(strings.NewReader(skipTest), checks); err == nil || !strings.Contains(err.Error(), "TestRapidA") {
 			rt.Fatalf("expected skipped test error, got %v", err)
 		}
 		skipPkg := `{"Action":"skip","Package":"p"}` + "\n"
-		if err := validateRapidEvents(strings.NewReader(skipPkg), checks); err == nil || !strings.Contains(err.Error(), "p") {
+		if _, err := validateRapidEvents(strings.NewReader(skipPkg), checks); err == nil || !strings.Contains(err.Error(), "p") {
 			rt.Fatalf("expected skipped package error, got %v", err)
 		}
 
 		// Count mismatch and incomplete test (no rapid.Check).
 		mismatch := buildRapidEventStream("p", "TestRapidA", wrong)
-		if err := validateRapidEvents(strings.NewReader(mismatch), checks); err == nil || !strings.Contains(err.Error(), "mismatch") {
+		if _, err := validateRapidEvents(strings.NewReader(mismatch), checks); err == nil || !strings.Contains(err.Error(), "mismatch") {
 			rt.Fatalf("expected count mismatch error, got %v", err)
 		}
 		incomplete := `{"Action":"run","Package":"p","Test":"TestRapidFake"}` + "\n" +
 			`{"Action":"pass","Package":"p","Test":"TestRapidFake"}` + "\n"
-		if err := validateRapidEvents(strings.NewReader(incomplete), checks); err == nil || !strings.Contains(err.Error(), "TestRapidFake") {
+		if _, err := validateRapidEvents(strings.NewReader(incomplete), checks); err == nil || !strings.Contains(err.Error(), "TestRapidFake") {
 			rt.Fatalf("expected incomplete error, got %v", err)
 		}
 
 		// Malformed JSON and reader error.
-		if err := validateRapidEvents(strings.NewReader("{bad\n"), checks); err == nil {
+		if _, err := validateRapidEvents(strings.NewReader("{bad\n"), checks); err == nil {
 			rt.Fatalf("expected JSON parse error")
 		}
-		if err := validateRapidEvents(failingReader{}, checks); err == nil {
+		if _, err := validateRapidEvents(failingReader{}, checks); err == nil {
 			rt.Fatalf("expected reader error")
+		}
+		if _, err := parseRunsManifest(strings.NewReader("{bad\n")); err == nil {
+			rt.Fatalf("expected runs manifest JSON parse error")
+		}
+		if _, err := parseRunsManifest(failingReader{}); err == nil {
+			rt.Fatalf("expected runs manifest reader error")
 		}
 
 		// Malformed coverprofiles and effectiveEndLine edge cases.
@@ -740,7 +844,8 @@ func TestRapidEventAndCLIErrorPaths(t *testing.T) {
 		if got := trimmedLine(lines, 99); got != "" {
 			rt.Fatalf("expected empty snippet for out-of-range line, got %q", got)
 		}
-		// evaluateCoverage skips files with nil analysis and untouched blocks.
+		// evaluateCoverage skips files with nil analysis and untouched blocks,
+		// and flags unmeasured changed executable functions (e.g. TestMain early exit).
 		covRep := evaluateCoverage(
 			map[string]string{"nil.go": "mod/p", "a.go": "mod/p"},
 			map[string][]lineRange{"a.go": {{Start: 99, End: 100}}},
@@ -753,6 +858,19 @@ func TestRapidEventAndCLIErrorPaths(t *testing.T) {
 		)
 		if len(covRep.Uncovered) != 0 || covRep.CoveredBlocks != 0 {
 			rt.Fatalf("untouched block and nil analysis should report 0 uncovered, got %+v", covRep)
+		}
+		unmeasuredAnalysis, err := analyzeProdFile("u.go", []byte("package u\nfunc F() int {\n\treturn 1\n}\n"))
+		if err != nil {
+			rt.Fatalf("analyzeProdFile u.go: %v", err)
+		}
+		unmeasuredRep := evaluateCoverage(
+			map[string]string{"u.go": "mod/u"},
+			map[string][]lineRange{"u.go": {{Start: 2, End: 4}}},
+			map[blockKey]coverBlock{},
+			map[string]*fileAnalysis{"u.go": unmeasuredAnalysis},
+		)
+		if len(unmeasuredRep.Uncovered) != 1 || unmeasuredRep.Uncovered[0].StartLine != 3 {
+			rt.Fatalf("missing coverprofile blocks for changed executable func must be reported uncovered, got %+v", unmeasuredRep.Uncovered)
 		}
 
 		// uncoveredSpan formatting variants.
@@ -810,14 +928,22 @@ func TestRapidEventAndCLIErrorPaths(t *testing.T) {
 		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-gremlins=" + cleanDir}, &out, &errOut) != exitFailed {
 			rt.Fatalf("bad gremlins must fail evaluate mode")
 		}
-		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-events=" + filepath.Join(cleanDir, "missing.json")}, &out, &errOut) != exitFailed {
-			rt.Fatalf("missing events file must fail evaluate mode")
+		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-runs=" + filepath.Join(cleanDir, "missing.jsonl")}, &out, &errOut) != exitFailed {
+			rt.Fatalf("missing runs manifest must fail evaluate mode")
 		}
-		// Verify bad events file fails in validateEventFiles even when -packages is valid.
+		// Missing events file referenced by runs manifest fails cleanly.
+		missEvRuns := filepath.Join(cleanDir, "miss_ev.jsonl")
+		writeRunsManifestFile(t, missEvRuns, []testRunRecord{{Package: "p", Events: filepath.Join(cleanDir, "missing.json")}})
+		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-runs=" + missEvRuns, "-packages=" + emptyPkgs}, &out, &errOut) != exitFailed {
+			rt.Fatalf("missing events file in runs manifest must fail evaluate mode")
+		}
+		// Verify bad events file fails in loadCreditedCoverage even when -packages is valid.
 		badEvents := filepath.Join(cleanDir, "bad_events.json")
 		_ = os.WriteFile(badEvents, []byte("{bad\n"), 0o600)
+		badEvRuns := filepath.Join(cleanDir, "bad_ev.jsonl")
+		writeRunsManifestFile(t, badEvRuns, []testRunRecord{{Package: "p", Events: badEvents}})
 		errOut.Reset()
-		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-events=" + badEvents, "-packages=" + emptyPkgs}, &out, &errOut) != exitFailed || !strings.Contains(errOut.String(), "parse go test json") {
+		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-runs=" + badEvRuns, "-packages=" + emptyPkgs}, &out, &errOut) != exitFailed || !strings.Contains(errOut.String(), "parse go test json") {
 			rt.Fatalf("malformed events file must fail evaluate mode with json error, got %q", errOut.String())
 		}
 		// -rapid-checks=1 is the valid lower boundary.
@@ -835,12 +961,19 @@ func TestRapidEventAndCLIErrorPaths(t *testing.T) {
 		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-untracked=" + filepath.Join(cleanDir, "missing.list"), "-packages=" + emptyPkgs}, &out, &errOut) != exitFailed {
 			rt.Fatalf("missing untracked file must fail evaluate mode")
 		}
-		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-packages=" + emptyPkgs, "-cover=" + filepath.Join(cleanDir, "missing.cov")}, &out, &errOut) != exitFailed {
+		// Missing and malformed coverprofile in a run with completed Rapid test fails cleanly.
+		okEvents := filepath.Join(cleanDir, "ok_ev.json")
+		_ = os.WriteFile(okEvents, []byte(buildRapidEventStream("p", "TestRapidP", 100)), 0o600)
+		missCovRuns := filepath.Join(cleanDir, "miss_cov.jsonl")
+		writeRunsManifestFile(t, missCovRuns, []testRunRecord{{Package: "p", Events: okEvents, Cover: filepath.Join(cleanDir, "missing.cov")}})
+		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-packages=" + emptyPkgs, "-runs=" + missCovRuns}, &out, &errOut) != exitFailed {
 			rt.Fatalf("missing cover file must fail evaluate mode")
 		}
 		badCov := filepath.Join(cleanDir, "bad.cov")
 		_ = os.WriteFile(badCov, []byte("not a valid cover line\n"), 0o600)
-		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-packages=" + emptyPkgs, "-cover=" + badCov}, &out, &errOut) != exitFailed {
+		badCovRuns := filepath.Join(cleanDir, "bad_cov.jsonl")
+		writeRunsManifestFile(t, badCovRuns, []testRunRecord{{Package: "p", Events: okEvents, Cover: badCov}})
+		if runCLI([]string{"-mode=evaluate", "-dir=" + cleanDir, "-packages=" + emptyPkgs, "-runs=" + badCovRuns}, &out, &errOut) != exitFailed {
 			rt.Fatalf("malformed cover file must fail evaluate mode")
 		}
 		// Unwritable fallback-out path fails cleanly.
@@ -854,13 +987,15 @@ func TestRapidEventAndCLIErrorPaths(t *testing.T) {
 		_ = os.WriteFile(untrackedFile, []byte("core/core.go\x00"), 0o600)
 		covFile := filepath.Join(evalDir, "c.cov")
 		_ = os.WriteFile(covFile, []byte("mode: count\nexample.com/demo/core/core.go:5.2,7.10 1 0\n"), 0o600)
+		covRuns := filepath.Join(evalDir, "cov.jsonl")
+		writeRunsManifestFile(t, covRuns, []testRunRecord{{Package: "example.com/demo/core", Events: okEvents, Cover: covFile}})
 		errOut.Reset()
 		if runCLI([]string{
 			"-mode=evaluate",
 			"-dir=" + evalDir,
 			"-untracked=" + untrackedFile,
 			"-packages=" + twoPkgs,
-			"-cover=" + covFile,
+			"-runs=" + covRuns,
 			"-fallback-out=" + filepath.Join(evalDir, "nonexistent", "fb.json"),
 		}, &out, &errOut) != exitFailed || !strings.Contains(errOut.String(), "write fallback plan") {
 			rt.Fatalf("unwritable fallback-out must fail with write error, got %q", errOut.String())
@@ -878,10 +1013,6 @@ func TestRapidEventAndCLIErrorPaths(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(evalDir, "core", "gone.go"), []byte("package core\nfunc (\n"), 0o600)
 		if runCLI([]string{"-mode=evaluate", "-dir=" + evalDir, "-untracked=" + missUntracked, "-packages=" + missingSrcPkgs}, &out, &errOut) != exitFailed {
 			rt.Fatalf("syntax error in compiled file must fail evaluate")
-		}
-		// Empty coverprofile with valid paths and comma spacing.
-		if got := splitCommaPaths(" a.cov , , b.cov "); len(got) != 2 || got[0] != "a.cov" || got[1] != "b.cov" {
-			rt.Fatalf("unexpected splitCommaPaths: %v", got)
 		}
 		if got := resolveConfigPath(cleanDir, "/abs/path.yaml"); got != "/abs/path.yaml" {
 			rt.Fatalf("absolute config path should stay unchanged, got %q", got)

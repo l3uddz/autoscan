@@ -270,8 +270,27 @@ func TestCoverageAndDiffBoundaryCases(t *testing.T) {
 		t.Fatalf("trimmedLine boundary mismatch")
 	}
 	// Exact 3-field hunk header without trailing @@ (len(fields) == 3) and large-line scanner check.
-	if rng, ok, err := parseHunkHeader("@@ -1 +7"); err != nil || !ok || rng.Start != 7 || rng.End != 7 {
-		t.Fatalf("3-field hunk header = %+v, ok=%v, err=%v", rng, ok, err)
+	if rng, newCnt, err := parseHunkHeader("@@ -1 +7"); err != nil || newCnt != 1 || rng.Start != 7 || rng.End != 7 {
+		t.Fatalf("3-field hunk header = %+v newCnt=%d err=%v", rng, newCnt, err)
+	}
+	// Context, deletion, and added hunk body lines transitioning directly into
+	// a next file's "+++ " header (without intervening "diff --git") prove exact
+	// newRem countdown for both '+' and ' ' lines, plus reset on non-body headers.
+	hunkBodyDiff := strings.Join([]string{
+		"+++ b/body.go",
+		"@@ -1,2 +1,2 @@",
+		" keep",
+		"-drop",
+		"+replace",
+		"+++ b/next.go",
+		"@@ -3,1 +3,2 @@",
+		"+add1",
+		"@@ -9,0 +9,1 @@",
+		"+add9",
+	}, "\n") + "\n"
+	hunkParsed, err := parseUnifiedDiff(strings.NewReader(hunkBodyDiff))
+	if err != nil || !lineInRanges(1, hunkParsed["body.go"]) || !lineInRanges(2, hunkParsed["body.go"]) || !lineInRanges(3, hunkParsed["next.go"]) || !lineInRanges(9, hunkParsed["next.go"]) {
+		t.Fatalf("hunk body diff parsed = %v err=%v", hunkParsed, err)
 	}
 	longComment := "+++ b/big.go\n@@ -1 +1 @@\n+" + strings.Repeat("a", 80000) + "\n"
 	if got, err := parseUnifiedDiff(strings.NewReader(longComment)); err != nil || len(got["big.go"]) != 1 {
@@ -331,10 +350,18 @@ func TestCoverageAndDiffBoundaryCases(t *testing.T) {
 	if a, err := analyzeProdFile("pkgline.go", []byte(pkgLineSrc)); err != nil || len(a.Issues) != 1 {
 		t.Fatalf("expected 1 file-level issue on package line, got %v err=%v", a.Issues, err)
 	}
+	// An own-line //norapid: inside a function body must NOT skip over ordinary
+	// prose comments to bind to a later statement.
+	proseSepSrc := "package demo\nfunc f() int {\n\t//norapid: separated by prose\n\t// ordinary prose comment\n\treturn 1\n}\n"
+	if a, err := analyzeProdFile("prosesep.go", []byte(proseSepSrc)); err != nil || len(a.Issues) != 1 {
+		t.Fatalf("expected 1 dangling issue across prose comment, got %v err=%v", a.Issues, err)
+	}
 
 	astSrc := strings.Join([]string{
 		"package demo",
-		"func f(ok bool) int {",
+		"func f(ok bool) int { // inline comment before stacked directives in same CommentGroup",
+		"\t//norapid: stacked after inline comment on opening brace",
+		"\t//nomutant:all stacked nomutant",
 		"\t{",
 		"\t\tx := 1;",
 		"\t\t_ = x",
@@ -347,27 +374,27 @@ func TestCoverageAndDiffBoundaryCases(t *testing.T) {
 		"\t\t_ = x2",
 		"\t}",
 		"\treturn 1 +",
-		"\t\t2 //norapid: multiline return ending on line 15",
+		"\t\t2 //norapid: multiline return ending on line 17",
 		"}",
 	}, "\n") + "\n"
 	a, err := analyzeProdFile("ast.go", []byte(astSrc))
 	if err != nil || len(a.Issues) != 0 {
 		t.Fatalf("analyzeProdFile ast.go failed: %v issues=%v", err, a.Issues)
 	}
-	if a.CodeLines[3] || a.CodeLines[6] {
-		t.Fatalf("lone brace lines 3 and 6 must not be code lines")
+	if a.CodeLines[5] || a.CodeLines[8] {
+		t.Fatalf("lone brace lines 5 and 8 must not be code lines")
 	}
-	if !a.CodeLines[4] {
-		t.Fatalf("explicit statement on line 4 must be a code line")
+	if !a.CodeLines[6] {
+		t.Fatalf("explicit statement on line 6 must be a code line")
 	}
-	if a.SuppressedLines[7] == "" || a.SuppressedLines[9] == "" || a.SuppressedLines[11] == "" {
-		t.Fatalf("expected lines 7, 9, and 11 suppressed, got %v", a.SuppressedLines)
+	if a.SuppressedLines[6] == "" || a.SuppressedLines[9] == "" || a.SuppressedLines[11] == "" || a.SuppressedLines[13] == "" {
+		t.Fatalf("expected lines 6, 9, 11, and 13 suppressed, got %v", a.SuppressedLines)
 	}
-	if a.SuppressedLines[14] == "" || a.SuppressedLines[15] == "" {
-		t.Fatalf("multiline return lines 14-15 must both be suppressed, got %v", a.SuppressedLines)
+	if a.SuppressedLines[16] == "" || a.SuppressedLines[17] == "" {
+		t.Fatalf("multiline return lines 16-17 must both be suppressed, got %v", a.SuppressedLines)
 	}
-	if a.SuppressedLines[12] != "" {
-		t.Fatalf("sibling if body on line 12 must not be suppressed by own-line directive for first stmt")
+	if a.SuppressedLines[14] != "" {
+		t.Fatalf("sibling if body on line 14 must not be suppressed by own-line directive for first stmt")
 	}
 	if !isIgnoredCodeToken(token.SEMICOLON, "\n") || isIgnoredCodeToken(token.SEMICOLON, ";") {
 		t.Fatalf("isIgnoredCodeToken semicolon mismatch")
@@ -394,20 +421,86 @@ func TestCoverageAndDiffBoundaryCases(t *testing.T) {
 		t.Fatalf("expected 1 unregistered issue at line 10, got %v err=%v", testIssues, err)
 	}
 
-	// Package helpers: nil Module, unchanged-before-changed GoFiles, XTestGoFiles only, self TestImport.
+	// Package helpers: nil Module, unchanged-before-changed GoFiles, CgoFiles, XTestGoFiles only, self TestImport.
 	pkgs := []goPackage{
 		{ImportPath: "mod/nomod", GoFiles: []string{"skip.go", "hit.go"}},
 		{ImportPath: "mod", Module: &goModule{Path: "mod"}, GoFiles: []string{"root.go"}},
+		{ImportPath: "mod/cgoonly", Module: &goModule{Path: "mod"}, CgoFiles: []string{"cgo.go"}},
 		{ImportPath: "mod/xonly", Module: &goModule{Path: "mod"}, XTestGoFiles: []string{"x_test.go"}, XTestImports: []string{"mod/xonly"}},
 	}
 	plan := buildDiffPlan(pkgs, map[string][]lineRange{
 		"hit.go":          {{Start: 1, End: 1}},
+		"cgoonly/cgo.go":  {{Start: 1, End: 1}},
 		"xonly/x_test.go": {{Start: 1, End: 1}},
 	})
-	if plan.ModulePath != "mod" || plan.CompiledProdFiles["hit.go"] != "mod/nomod" || len(plan.ChangedTestPackages) != 1 || plan.ChangedTestPackages[0] != "mod/xonly" {
+	if plan.ModulePath != "mod" || plan.CompiledProdFiles["hit.go"] != "mod/nomod" || plan.CompiledProdFiles["cgoonly/cgo.go"] != "mod/cgoonly" || len(plan.ChangedTestPackages) != 1 || plan.ChangedTestPackages[0] != "mod/xonly" {
 		t.Fatalf("unexpected plan: %+v", plan)
+	}
+	if strings.Join(plan.ChangedProdPackages, ",") != "mod/cgoonly,mod/nomod" {
+		t.Fatalf("ChangedProdPackages = %v, want [mod/cgoonly mod/nomod]", plan.ChangedProdPackages)
+	}
+	if strings.Join(plan.Phase1Packages, ",") != "mod/cgoonly,mod/nomod,mod/xonly" {
+		t.Fatalf("Phase1Packages = %v, want [mod/cgoonly mod/nomod mod/xonly]", plan.Phase1Packages)
 	}
 	if got := findReverseImporters(pkgs, map[string]bool{"mod/xonly": true}, map[string]bool{}); len(got) != 0 {
 		t.Fatalf("self XTestImport must not count as reverse importer, got %v", got)
+	}
+
+	// Unmeasured function boundary cases: non-func decl and bodyless func before
+	// executable funcs, non-executable stmt before multi-line executable stmt,
+	// exact ExecLines membership, and block StartLine/EndLine boundaries.
+	execSrc := strings.Join([]string{
+		"package execdemo",
+		"type stub struct{}",
+		"func extern()",
+		"func DeclOnly() {",
+		"\ttype t struct{}",
+		"\tconst c = 1",
+		"\t;",
+		"}",
+		"func First() int {",
+		"\tvar x = 1",
+		"\treturn x",
+		"}",
+		"func Second() int {",
+		"\ttype local struct{}",
+		"\treturn 1 +",
+		"\t\t2",
+		"}",
+	}, "\n") + "\n"
+	execAnalysis, err := analyzeProdFile("exec.go", []byte(execSrc))
+	if err != nil {
+		t.Fatalf("analyzeProdFile exec.go: %v", err)
+	}
+	if len(execAnalysis.ExecFuncs) != 2 || execAnalysis.ExecFuncs[0].StartLine != 9 || execAnalysis.ExecFuncs[1].StartLine != 13 {
+		t.Fatalf("unexpected ExecFuncs: %+v", execAnalysis.ExecFuncs)
+	}
+	if len(execAnalysis.ExecFuncs[0].ExecLines) != 2 || execAnalysis.ExecFuncs[0].ExecLines[0] != 10 || execAnalysis.ExecFuncs[0].ExecLines[1] != 11 {
+		t.Fatalf("First ExecLines = %v, want [10 11]", execAnalysis.ExecFuncs[0].ExecLines)
+	}
+	if len(execAnalysis.ExecFuncs[1].ExecLines) != 2 || execAnalysis.ExecFuncs[1].ExecLines[0] != 15 || execAnalysis.ExecFuncs[1].ExecLines[1] != 16 {
+		t.Fatalf("Second ExecLines = %v, want [15 16]", execAnalysis.ExecFuncs[1].ExecLines)
+	}
+	// Block strictly inside First (line 9-12) must NOT count as instrumenting Second (lines 13-17).
+	onlyFirstBlock := map[blockKey]coverBlock{
+		{File: "exec.go", StartLine: 9, StartCol: 1, EndLine: 12, EndCol: 1}: {
+			Key:   blockKey{File: "exec.go", StartLine: 9, StartCol: 1, EndLine: 12, EndCol: 1},
+			Count: 1,
+		},
+	}
+	repUnmeasured := evaluateCoverage(
+		map[string]string{"exec.go": "mod/exec"},
+		map[string][]lineRange{"exec.go": {{Start: 4, End: 7}, {Start: 10, End: 11}, {Start: 15, End: 16}}},
+		onlyFirstBlock,
+		map[string]*fileAnalysis{"exec.go": execAnalysis},
+	)
+	if len(repUnmeasured.Uncovered) != 1 || repUnmeasured.Uncovered[0].StartLine != 15 || repUnmeasured.Uncovered[0].EndLine != 16 {
+		t.Fatalf("expected only Second lines 15-16 unmeasured, got %+v", repUnmeasured.Uncovered)
+	}
+	if !hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 17}}}, 13, 17) || hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 18}}}, 13, 17) {
+		t.Fatalf("hasBlockInRange upper boundary mismatch")
+	}
+	if !hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 13}}}, 13, 17) || hasBlockInRange([]coverBlock{{Key: blockKey{StartLine: 12}}}, 13, 17) {
+		t.Fatalf("hasBlockInRange lower boundary mismatch")
 	}
 }

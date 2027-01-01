@@ -31,45 +31,77 @@ func newLineScanner(r io.Reader) *bufio.Scanner {
 	return scanner
 }
 
+// diffParser tracks file headers and remaining new-file hunk lines so added
+// source lines (such as "+++ b/other.go") are never misread as headers.
+type diffParser struct {
+	currentFile string
+	newRem      int
+	changes     map[string][]lineRange
+}
+
 // parseUnifiedDiff extracts added and modified line ranges per file from
 // unified git diff output generated with --unified=0.
 func parseUnifiedDiff(r io.Reader) (map[string][]lineRange, error) {
-	changes := make(map[string][]lineRange)
+	dp := &diffParser{changes: make(map[string][]lineRange)}
 	scanner := newLineScanner(r)
 
-	currentFile := ""
 	for scanner.Scan() {
-		nextFile, err := processDiffLine(scanner.Text(), currentFile, changes)
-		if err != nil {
+		if err := dp.processLine(scanner.Text()); err != nil {
 			return nil, err
 		}
-		currentFile = nextFile
 	}
 
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("read diff: %w", err)
 	}
 
-	return changes, nil
+	return dp.changes, nil
 }
 
-// processDiffLine handles one line of a unified diff, updating currentFile or
-// appending a parsed hunk range to changes.
-func processDiffLine(line, currentFile string, changes map[string][]lineRange) (string, error) {
+// processLine consumes hunk body lines while new-file lines remain in the
+// active hunk and parses file and hunk headers outside hunk content.
+func (dp *diffParser) processLine(line string) error {
+	if dp.newRem > 0 {
+		if dp.consumeHunkBodyLine(line) {
+			return nil
+		}
+		dp.newRem = 0
+	}
+
 	if nextFile, ok := parseDiffTargetPath(line); ok {
-		return nextFile, nil
+		dp.currentFile = nextFile
+		return nil
 	}
-	if currentFile == "" || !strings.HasPrefix(line, "@@ ") {
-		return currentFile, nil
+	if dp.currentFile == "" || !strings.HasPrefix(line, "@@ ") {
+		return nil
 	}
-	rng, ok, err := parseHunkHeader(line)
+
+	rng, newCount, err := parseHunkHeader(line)
 	if err != nil {
-		return "", fmt.Errorf("parse diff hunk for %s: %w", currentFile, err)
+		return fmt.Errorf("parse diff hunk for %s: %w", dp.currentFile, err)
 	}
-	if ok {
-		changes[currentFile] = append(changes[currentFile], rng)
+	if newCount > 0 {
+		dp.newRem = newCount
+		dp.changes[dp.currentFile] = append(dp.changes[dp.currentFile], rng)
 	}
-	return currentFile, nil
+	return nil
+}
+
+// consumeHunkBodyLine reports whether line belongs to the active hunk's body
+// and decrements newRem for added ('+') and context (' ') lines.
+func (dp *diffParser) consumeHunkBodyLine(line string) bool {
+	if line == "" {
+		return false
+	}
+	switch line[0] {
+	case '+', ' ':
+		dp.newRem--
+		return true
+	case '-', '\\':
+		return true
+	default:
+		return false
+	}
 }
 
 // parseDiffTargetPath parses a "+++ " header line into a slash-normalized
@@ -92,33 +124,41 @@ func parseDiffTargetPath(line string) (string, bool) {
 	return filepath.ToSlash(target), true
 }
 
-// parseHunkHeader parses the "+start[,count]" range from a unified diff "@@"
-// header. Pure deletions (count == 0) return ok=false.
-func parseHunkHeader(line string) (lineRange, bool, error) {
+// parseHunkHeader parses the "+newStart[,newCount]" range from a unified diff
+// "@@" header, returning newCount == 0 for pure deletions.
+func parseHunkHeader(line string) (lineRange, int, error) {
 	fields := strings.Fields(line)
-	if len(fields) < 3 || !strings.HasPrefix(fields[2], "+") {
-		return lineRange{}, false, fmt.Errorf("malformed hunk header %q", line)
+	if len(fields) < 3 || !strings.HasPrefix(fields[1], "-") || !strings.HasPrefix(fields[2], "+") {
+		return lineRange{}, 0, fmt.Errorf("malformed hunk header %q", line)
 	}
 
-	spec := strings.TrimPrefix(fields[2], "+")
+	newStart, newCount, err := parseHunkSpan(strings.TrimPrefix(fields[2], "+"))
+	if err != nil {
+		return lineRange{}, 0, err
+	}
+	if newCount == 0 {
+		return lineRange{}, 0, nil
+	}
+
+	return lineRange{Start: newStart, End: newStart + newCount - 1}, newCount, nil
+}
+
+// parseHunkSpan parses "start[,count]" into non-negative start and count
+// values (defaulting count to 1 when omitted).
+func parseHunkSpan(spec string) (int, int, error) {
 	startText, countText, hasCount := strings.Cut(spec, ",")
 	start, err := strconv.Atoi(startText)
 	if err != nil || start < 0 {
-		return lineRange{}, false, fmt.Errorf("invalid hunk start %q", spec)
+		return 0, 0, fmt.Errorf("invalid hunk start %q", spec)
 	}
-
-	count := 1
-	if hasCount {
-		count, err = strconv.Atoi(countText)
-		if err != nil || count < 0 {
-			return lineRange{}, false, fmt.Errorf("invalid hunk count %q", spec)
-		}
+	if !hasCount {
+		return start, 1, nil
 	}
-	if count == 0 {
-		return lineRange{}, false, nil
+	count, err := strconv.Atoi(countText)
+	if err != nil || count < 0 {
+		return 0, 0, fmt.Errorf("invalid hunk count %q", spec)
 	}
-
-	return lineRange{Start: start, End: start + count - 1}, true, nil
+	return start, count, nil
 }
 
 // parseNullSeparatedPaths splits NUL-delimited file paths from git ls-files -z

@@ -29,13 +29,22 @@ func (d directiveIssue) String() string {
 	return fmt.Sprintf("%s:%d: %s", d.File, d.Line, d.Message)
 }
 
+// execFuncRange records the line span and executable statement lines of a
+// production function whose body must be instrumented in Go coverprofiles.
+type execFuncRange struct {
+	StartLine int
+	EndLine   int
+	ExecLines []int
+}
+
 // fileAnalysis holds the parsed executable token lines, valid //norapid
-// suppression ranges, enclosing function names, and directive issues for a
-// single production Go source file.
+// suppression ranges, enclosing function names, executable functions, and
+// directive issues for a single production Go source file.
 type fileAnalysis struct {
 	CodeLines       map[int]bool
 	SuppressedLines map[int]string
 	FuncNames       map[int]string
+	ExecFuncs       []execFuncRange
 	Lines           []string
 	Issues          []directiveIssue
 }
@@ -45,18 +54,19 @@ var mutatorTokenPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // prodAnalyzer holds parsed AST context while validating directives in one file.
 type prodAnalyzer struct {
-	fset           *token.FileSet
-	file           *ast.File
-	relPath        string
-	packageLine    int
-	tokenLines     map[int]bool
-	directiveLines map[int]bool
-	analysis       *fileAnalysis
+	fset            *token.FileSet
+	file            *ast.File
+	relPath         string
+	packageLine     int
+	tokenLines      map[int]bool
+	directiveLines  map[int]bool
+	docCommentFuncs map[*ast.Comment]*ast.FuncDecl
+	analysis        *fileAnalysis
 }
 
 // analyzeProdFile parses src for relPath, validates all //norapid and
-// //nomutant directives, and computes code lines, suppression lines, and
-// enclosing function labels.
+// //nomutant directives, and computes code lines, suppression lines,
+// executable functions, and enclosing function labels.
 func analyzeProdFile(relPath string, src []byte) (*fileAnalysis, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, relPath, src, parser.ParseComments)
@@ -64,17 +74,21 @@ func analyzeProdFile(relPath string, src []byte) (*fileAnalysis, error) {
 		return nil, fmt.Errorf("parse %s: %w", relPath, err)
 	}
 
+	codeLines := collectCodeLines(relPath, src)
+	tokenLines := collectTokenLines(fset, file)
 	pa := &prodAnalyzer{
-		fset:           fset,
-		file:           file,
-		relPath:        relPath,
-		packageLine:    fset.Position(file.Package).Line,
-		tokenLines:     collectTokenLines(fset, file),
-		directiveLines: collectDirectiveLines(fset, file),
+		fset:            fset,
+		file:            file,
+		relPath:         relPath,
+		packageLine:     fset.Position(file.Package).Line,
+		tokenLines:      tokenLines,
+		directiveLines:  collectDirectiveLines(fset, file, tokenLines),
+		docCommentFuncs: collectFuncDocComments(file),
 		analysis: &fileAnalysis{
-			CodeLines:       collectCodeLines(relPath, src),
+			CodeLines:       codeLines,
 			SuppressedLines: make(map[int]string),
 			FuncNames:       collectFuncNames(fset, file),
+			ExecFuncs:       collectExecFuncs(fset, file, codeLines),
 			Lines:           strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n"),
 		},
 	}
@@ -108,12 +122,12 @@ func (p *prodAnalyzer) inspectComment(c *ast.Comment) {
 		return
 	}
 
-	p.applyNorapid(line, reason)
+	p.applyNorapid(c, line, reason)
 }
 
 // applyNorapid resolves the target lines of a valid //norapid comment
 // or records an issue when it is file-level or dangling.
-func (p *prodAnalyzer) applyNorapid(line int, reason string) {
+func (p *prodAnalyzer) applyNorapid(c *ast.Comment, line int, reason string) {
 	if line <= p.packageLine {
 		p.analysis.Issues = append(p.analysis.Issues, directiveIssue{
 			File:    p.relPath,
@@ -125,6 +139,11 @@ func (p *prodAnalyzer) applyNorapid(line int, reason string) {
 
 	if p.tokenLines[line] {
 		p.suppressInline(line, reason)
+		return
+	}
+
+	if fn := p.docCommentFuncs[c]; fn != nil {
+		markLineRange(p.analysis.SuppressedLines, p.fset.Position(fn.Pos()).Line, p.fset.Position(fn.End()).Line, reason)
 		return
 	}
 
@@ -319,20 +338,102 @@ func collectTokenLines(fset *token.FileSet, file *ast.File) map[int]bool {
 	return lines
 }
 
-// collectDirectiveLines marks lines that hold a //norapid or //nomutant comment
-// so stacked own-line directives attach to the same target declaration or statement.
-func collectDirectiveLines(fset *token.FileSet, file *ast.File) map[int]bool {
+// collectFuncDocComments maps every comment inside a function's doc comment
+// group to its FuncDecl so //norapid: directives anywhere in a function doc
+// comment resolve to that function.
+func collectFuncDocComments(file *ast.File) map[*ast.Comment]*ast.FuncDecl {
+	out := make(map[*ast.Comment]*ast.FuncDecl)
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Doc == nil || fn.Body == nil {
+			continue
+		}
+		for _, c := range fn.Doc.List {
+			out[c] = fn
+		}
+	}
+	return out
+}
+
+// collectExecFuncs records each function declaration that contains executable
+// statements, along with its executable code lines, so missing coverprofile
+// instrumentation cannot silently pass as covered.
+func collectExecFuncs(fset *token.FileSet, file *ast.File, codeLines map[int]bool) []execFuncRange {
+	var funcs []execFuncRange
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		execLines := collectBodyExecLines(fset, fn.Body, codeLines)
+		if len(execLines) == 0 {
+			continue
+		}
+		funcs = append(funcs, execFuncRange{
+			StartLine: fset.Position(fn.Pos()).Line,
+			EndLine:   fset.Position(fn.End()).Line,
+			ExecLines: execLines,
+		})
+	}
+	return funcs
+}
+
+// collectBodyExecLines collects sorted code lines belonging to executable
+// statements in body.
+func collectBodyExecLines(fset *token.FileSet, body *ast.BlockStmt, codeLines map[int]bool) []int {
+	lineSet := make(map[int]bool)
+	for _, stmt := range body.List {
+		if !isExecutableStmt(stmt) {
+			continue
+		}
+		start := fset.Position(stmt.Pos()).Line
+		end := fset.Position(stmt.End()).Line
+		for offset := range end - start + 1 {
+			line := start + offset
+			if codeLines[line] {
+				lineSet[line] = true
+			}
+		}
+	}
+	return sortedIntKeys(lineSet)
+}
+
+// isExecutableStmt reports whether stmt produces executable instructions that
+// Go coverprofiles instrument (excluding empty statements and type/const decls).
+func isExecutableStmt(stmt ast.Stmt) bool {
+	if _, isEmpty := stmt.(*ast.EmptyStmt); isEmpty {
+		return false
+	}
+	declStmt, isDecl := stmt.(*ast.DeclStmt)
+	if !isDecl {
+		return true
+	}
+	gen, ok := declStmt.Decl.(*ast.GenDecl)
+	return ok && gen.Tok == token.VAR
+}
+
+// collectDirectiveLines marks own-line (no code tokens on the same line)
+// //norapid or //nomutant comments so stacked directives attach to the same
+// target declaration or statement without skipping code lines that carry inline
+// directives.
+func collectDirectiveLines(fset *token.FileSet, file *ast.File, tokenLines map[int]bool) map[int]bool {
 	lines := make(map[int]bool)
 	for _, cg := range file.Comments {
 		for _, c := range cg.List {
-			_, _, isNorapid := validateNorapidComment(c.Text)
-			_, isNomutant := validateNomutantComment(c.Text)
-			if isNorapid || isNomutant {
-				lines[fset.Position(c.Pos()).Line] = true
+			line := fset.Position(c.Pos()).Line
+			if !tokenLines[line] && isDirectiveComment(c.Text) {
+				lines[line] = true
 			}
 		}
 	}
 	return lines
+}
+
+// isDirectiveComment reports whether text is a //norapid or //nomutant directive.
+func isDirectiveComment(text string) bool {
+	_, _, isNorapid := validateNorapidComment(text)
+	_, isNomutant := validateNomutantComment(text)
+	return isNorapid || isNomutant
 }
 
 // nextNonDirectiveLine advances past consecutive own-line directive comments
@@ -552,9 +653,9 @@ func callsRapidCheck(body *ast.BlockStmt, rapidNames map[string]bool) bool {
 }
 
 // isRapidCheckCall reports whether fun is <rapid>.Check or <rapid>.MakeCheck
-// (including dot-imported Check/MakeCheck).
+// (including dot-imported and parenthesized forms such as (rapid.Check)).
 func isRapidCheckCall(fun ast.Expr, rapidNames map[string]bool) bool {
-	switch expr := fun.(type) {
+	switch expr := ast.Unparen(fun).(type) {
 	case *ast.SelectorExpr:
 		ident, ok := expr.X.(*ast.Ident)
 		if !ok || !rapidNames[ident.Name] {

@@ -98,20 +98,44 @@ if (( ${#phase1_pkgs[@]} == 0 )); then
   exit 0
 fi
 
-# Phase 1: run TestRapid* in each changed package and gather coverage across all
-# changed production packages at once so cross-package calls inside the diff
-# are captured immediately.
-phase1_args=(test -count=1 -json -run '^TestRapid')
-cover_flag=""
-if [[ -n "$prod_coverpkg" ]]; then
-  phase1_args+=(-covermode=count "-coverpkg=$prod_coverpkg" "-coverprofile=$tmp/local.cov")
-  cover_flag="$tmp/local.cov"
-fi
-phase1_args+=("${phase1_pkgs[@]}")
+# run_package_tests executes one test binary per package so coverage profiles
+# stay paired with each binary's completed TestRapid* events. Startup-only
+# execution from a binary with zero completed properties is never credited.
+runs_file="$tmp/runs.jsonl"
+: > "$runs_file"
+run_seq=0
+run_failed_rc=0
 
-phase1_rc=0
-RAPID_CHECKS="$rapid_checks" RAPID_SEED="$rapid_seed" RAPID_NOFAILFILE=true \
-  go "${phase1_args[@]}" > "$tmp/local.json" || phase1_rc=$?
+run_package_tests() {
+  local coverpkg="$1"
+  shift
+  local pkg ev_file cov_file rc
+  for pkg in "$@"; do
+    run_seq=$((run_seq + 1))
+    ev_file="$tmp/run_${run_seq}.json"
+    cov_file=""
+    local cmd=(go test -count=1 -json -run '^TestRapid')
+    if [[ -n "$coverpkg" ]]; then
+      cov_file="$tmp/run_${run_seq}.cov"
+      cmd+=(-covermode=count "-coverpkg=$coverpkg" "-coverprofile=$cov_file")
+    fi
+    cmd+=("$pkg")
+
+    rc=0
+    RAPID_CHECKS="$rapid_checks" RAPID_SEED="$rapid_seed" RAPID_NOFAILFILE=true \
+      "${cmd[@]}" > "$ev_file" || rc=$?
+    if (( rc != 0 && run_failed_rc == 0 )); then
+      run_failed_rc=$rc
+    fi
+
+    jq -nc --arg pkg "$pkg" --arg events "$ev_file" --arg cover "$cov_file" \
+      '{package: $pkg, events: $events, cover: $cover}' >> "$runs_file"
+  done
+}
+
+# Phase 1: run TestRapid* per changed package with -coverpkg across all changed
+# production packages so cross-package calls inside the diff are captured.
+run_package_tests "$prod_coverpkg" "${phase1_pkgs[@]}"
 
 eval_rc=0
 "$tmp/rapiddiff" \
@@ -121,15 +145,14 @@ eval_rc=0
   -diff="$tmp/diff.patch" \
   -untracked="$tmp/untracked.list" \
   -packages="$tmp/packages.json" \
-  -events="$tmp/local.json" \
-  -cover="$cover_flag" \
+  -runs="$runs_file" \
   -rapid-checks="$rapid_checks" \
   -fallback-out="$tmp/fallback-plan.json" \
   -base="$base" || eval_rc=$?
 
 if (( eval_rc == 0 )); then
-  if (( phase1_rc != 0 )); then
-    echo "rapid:diff: go test exited with status $phase1_rc" >&2
+  if (( run_failed_rc != 0 )); then
+    echo "rapid:diff: go test exited with status $run_failed_rc" >&2
     exit 1
   fi
   exit 0
@@ -139,8 +162,8 @@ if (( eval_rc != 2 )); then
   exit "$eval_rc"
 fi
 
-# Phase 2: cross-module fallback for uncovered lines whose properties live in
-# consuming packages outside Phase 1.
+# Phase 2: cross-module fallback for uncovered or unmeasured lines whose
+# properties live in consuming packages outside Phase 1.
 fallback_coverpkg="$(jq -r '.coverpkg | join(",")' "$tmp/fallback-plan.json")"
 fallback_pkgs=()
 while IFS= read -r pkg; do
@@ -149,11 +172,7 @@ done < <(jq -r '.packages[]?' "$tmp/fallback-plan.json")
 
 echo "rapid:diff: checking cross-module Rapid coverage in ${#fallback_pkgs[@]} consuming package(s)..."
 
-phase2_rc=0
-RAPID_CHECKS="$rapid_checks" RAPID_SEED="$rapid_seed" RAPID_NOFAILFILE=true \
-  go test -count=1 -json -run '^TestRapid' -covermode=count \
-  "-coverpkg=$fallback_coverpkg" "-coverprofile=$tmp/fallback.cov" \
-  "${fallback_pkgs[@]}" > "$tmp/fallback.json" || phase2_rc=$?
+run_package_tests "$fallback_coverpkg" "${fallback_pkgs[@]}"
 
 "$tmp/rapiddiff" \
   -mode=evaluate \
@@ -162,13 +181,12 @@ RAPID_CHECKS="$rapid_checks" RAPID_SEED="$rapid_seed" RAPID_NOFAILFILE=true \
   -diff="$tmp/diff.patch" \
   -untracked="$tmp/untracked.list" \
   -packages="$tmp/packages.json" \
-  -events="$tmp/local.json,$tmp/fallback.json" \
-  -cover="$tmp/local.cov,$tmp/fallback.cov" \
+  -runs="$runs_file" \
   -rapid-checks="$rapid_checks" \
   -final \
   -base="$base"
 
-if (( phase2_rc != 0 )); then
-  echo "rapid:diff: cross-module go test exited with status $phase2_rc" >&2
+if (( run_failed_rc != 0 )); then
+  echo "rapid:diff: go test exited with status $run_failed_rc" >&2
   exit 1
 fi

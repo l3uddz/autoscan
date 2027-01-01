@@ -16,6 +16,7 @@ type goPackage struct {
 	ImportPath     string `json:"ImportPath"`
 	Module         *goModule
 	GoFiles        []string `json:"GoFiles"`
+	CgoFiles       []string `json:"CgoFiles"`
 	IgnoredGoFiles []string `json:"IgnoredGoFiles"`
 	TestGoFiles    []string `json:"TestGoFiles"`
 	XTestGoFiles   []string `json:"XTestGoFiles"`
@@ -118,12 +119,16 @@ func buildDiffPlan(pkgs []goPackage, changed map[string][]lineRange) diffPlan {
 }
 
 // classifyPackage records which changed files belong to pkg as active
-// production files, build-tag-ignored production files, or test files.
+// production files (including CgoFiles), build-tag-ignored production files,
+// or test files.
 func (dp *diffPlanner) classifyPackage(pkg goPackage) {
 	relDir := packageRelDir(pkg)
-	if hasChangedFiles(relDir, pkg.GoFiles, dp.changed, func(rel string) {
+	recordProd := func(rel string) {
 		dp.plan.CompiledProdFiles[rel] = pkg.ImportPath
-	}) {
+	}
+	goMatched := hasChangedFiles(relDir, pkg.GoFiles, dp.changed, recordProd)
+	cgoMatched := hasChangedFiles(relDir, pkg.CgoFiles, dp.changed, recordProd)
+	if goMatched || cgoMatched {
 		dp.prodPkgs[pkg.ImportPath] = true
 		dp.phase1[pkg.ImportPath] = true
 	}

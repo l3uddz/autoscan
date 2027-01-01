@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,9 +13,10 @@ import (
 )
 
 // TestDiffScriptEndToEnd runs .github/scripts/rapid-diff.sh and
-// .githooks/pre-push against real temporary Git repositories covering
-// uncovered failures, local Rapid passes, cross-module fallback passes,
-// valid/bare escape-hatch annotations, skipped tests, and hook behavior.
+// .githooks/pre-push offline (GOPROXY=off, empty GOMODCACHE) against real
+// temporary Git repositories covering uncovered failures, non-checked-out
+// branch pushes, startup-only init execution, TestMain early exit,
+// cross-module fallback, valid/bare escape-hatch annotations, and skipped tests.
 func TestDiffScriptEndToEnd(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script end-to-end test runs on Unix shells")
@@ -28,6 +30,7 @@ func TestDiffScriptEndToEnd(t *testing.T) {
 
 	repoRoot := findRepoRoot(t)
 	tempRepo := initTempGitRepo(t, repoRoot)
+	emptyModCache := t.TempDir()
 
 	// 1. Add an uncovered executable branch in lib/lib.go -> must FAIL with exact file:line.
 	libPath := filepath.Join(tempRepo, "lib", "lib.go")
@@ -44,7 +47,7 @@ func Classify(n int) string {
 	return "nonneg"
 }
 `)
-	out, err := runRapidDiffScript(tempRepo, "--base", "master", "--rapid-checks", "20")
+	out, err := runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
 	if err == nil {
 		t.Fatalf("expected rapid-diff.sh to fail on uncovered branch, got pass:\n%s", out)
 	}
@@ -52,24 +55,33 @@ func Classify(n int) string {
 		t.Fatalf("expected exact file:line diagnostic for lib/lib.go:6, got:\n%s", out)
 	}
 
-	// 2. Verify .githooks/pre-push blocks branch push with the same failure,
-	//    and allows tag push / branch deletion without failing.
-	headOID := strings.TrimSpace(mustGit(t, tempRepo, "rev-parse", "HEAD"))
-	hookOut, hookErr := runHook(tempRepo, "refs/heads/feat "+headOID+" refs/heads/feat 0000000000000000000000000000000000000000\n")
+	// 2. Commit the uncovered change on a separate branch "feat", switch back to
+	//    clean "master", and verify .githooks/pre-push STILL inspects feat's OID
+	//    and blocks the push rather than checking the clean master checkout.
+	mustGit(t, tempRepo, "checkout", "-b", "feat")
+	mustGit(t, tempRepo, "add", "lib/lib.go")
+	mustGit(t, tempRepo, "commit", "-m", "feat(lib): add uncovered branch")
+	featOID := strings.TrimSpace(mustGit(t, tempRepo, "rev-parse", "HEAD"))
+	mustGit(t, tempRepo, "checkout", "master")
+
+	hookOut, hookErr := runHook(t, tempRepo, emptyModCache, "refs/heads/feat "+featOID+" refs/heads/feat 0000000000000000000000000000000000000000\n")
 	if hookErr == nil {
-		t.Fatalf("expected pre-push hook to fail on uncovered code, got:\n%s", hookOut)
+		t.Fatalf("expected pre-push hook to fail on pushed non-checked-out feat OID, got:\n%s", hookOut)
 	}
 	if !strings.Contains(hookOut, "lib/lib.go:6") {
 		t.Fatalf("expected pre-push hook output to report lib/lib.go:6, got:\n%s", hookOut)
 	}
-	delOut, delErr := runHook(tempRepo, "(delete) 0000000000000000000000000000000000000000 refs/heads/old "+headOID+"\n")
+	delOut, delErr := runHook(t, tempRepo, emptyModCache, "(delete) 0000000000000000000000000000000000000000 refs/heads/old "+featOID+"\n")
 	if delErr != nil {
 		t.Fatalf("expected pre-push hook to skip branch deletion, got %v:\n%s", delErr, delOut)
 	}
-	tagOut, tagErr := runHook(tempRepo, "refs/tags/v1.0.0 "+headOID+" refs/tags/v1.0.0 0000000000000000000000000000000000000000\n")
+	tagOut, tagErr := runHook(t, tempRepo, emptyModCache, "refs/tags/v1.0.0 "+featOID+" refs/tags/v1.0.0 0000000000000000000000000000000000000000\n")
 	if tagErr != nil {
 		t.Fatalf("expected pre-push hook to skip tag push, got %v:\n%s", tagErr, tagOut)
 	}
+
+	// Switch back to feat for working-tree scenarios.
+	mustGit(t, tempRepo, "checkout", "feat")
 
 	// 3. Bare //norapid: with no reason must FAIL immediately.
 	writeFile(t, libPath, `package lib
@@ -85,7 +97,7 @@ func Classify(n int) string {
 	return "nonneg"
 }
 `)
-	out, err = runRapidDiffScript(tempRepo, "--base", "master", "--rapid-checks", "20")
+	out, err = runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
 	if err == nil || !strings.Contains(out, "lib/lib.go:6") || !strings.Contains(out, "non-empty reason") {
 		t.Fatalf("expected bare //norapid: to fail at lib/lib.go:6, got err=%v:\n%s", err, out)
 	}
@@ -101,7 +113,7 @@ func Classify(n int) string {
 	return "nonneg"
 }
 `)
-	out, err = runRapidDiffScript(tempRepo, "--base", "master", "--rapid-checks", "20")
+	out, err = runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
 	if err == nil || !strings.Contains(out, "lib/lib.go:5") || !strings.Contains(out, "non-empty reason") {
 		t.Fatalf("expected reasonless //nomutant:all to fail at lib/lib.go:5, got err=%v:\n%s", err, out)
 	}
@@ -120,7 +132,7 @@ func Classify(n int) string {
 	return "nonneg"
 }
 `)
-	out, err = runRapidDiffScript(tempRepo, "--base", "master", "--rapid-checks", "20")
+	out, err = runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
 	if err != nil || !strings.Contains(out, "rapid:diff: PASS") || !strings.Contains(out, "suppressed lib/lib.go:6") {
 		t.Fatalf("expected valid //norapid: <reason> to pass, got err=%v:\n%s", err, out)
 	}
@@ -141,12 +153,69 @@ func Classify(n int) string {
 	return "nonneg"
 }
 `)
-	out, err = runRapidDiffScript(tempRepo, "--base", "master", "--rapid-checks", "20")
+	out, err = runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
 	if err != nil || !strings.Contains(out, "checking cross-module Rapid coverage") || !strings.Contains(out, "rapid:diff: PASS") {
 		t.Fatalf("expected cross-module fallback to pass, got err=%v:\n%s", err, out)
 	}
 
-	// 7. Skipped TestRapid* test must FAIL.
+	// 7. Startup-only execution (var X = StartupInit() with zero TestRapid* in its
+	//    package) must NOT be credited as Rapid coverage even when another package
+	//    in the diff completes a TestRapid* test.
+	writeFile(t, filepath.Join(tempRepo, "initonly", "initonly.go"), `package initonly
+
+// Boot runs at package initialization time.
+var Boot = StartupInit()
+
+// StartupInit executes during package init, not inside a Rapid property.
+func StartupInit() int {
+	return 1
+}
+`)
+	writeFile(t, filepath.Join(tempRepo, "initonly", "initonly_test.go"), `package initonly
+
+import "testing"
+
+// TestUnitOnly is a plain unit test with no TestRapid* property.
+func TestUnitOnly(t *testing.T) {
+	if Boot != 1 {
+		t.Fatal("bad boot")
+	}
+}
+`)
+	out, err = runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
+	if err == nil || !strings.Contains(out, "initonly/initonly.go:8 (func StartupInit)") {
+		t.Fatalf("expected startup-only init execution without Rapid test to fail at initonly/initonly.go:8, got err=%v:\n%s", err, out)
+	}
+	_ = os.RemoveAll(filepath.Join(tempRepo, "initonly"))
+
+	// 8. TestMain exiting early with os.Exit(0) produces a header-only coverprofile
+	//    and must FAIL rather than treating missing blocks as covered.
+	writeFile(t, filepath.Join(tempRepo, "earlyexit", "earlyexit.go"), `package earlyexit
+
+// Run computes a value.
+func Run() int {
+	return 7
+}
+`)
+	writeFile(t, filepath.Join(tempRepo, "earlyexit", "earlyexit_test.go"), `package earlyexit
+
+import (
+	"os"
+	"testing"
+)
+
+// TestMain exits 0 without calling m.Run(), leaving a header-only coverprofile.
+func TestMain(m *testing.M) {
+	os.Exit(0)
+}
+`)
+	out, err = runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
+	if err == nil || !strings.Contains(out, "earlyexit/earlyexit.go:5 (func Run)") {
+		t.Fatalf("expected TestMain early exit header-only profile to fail at earlyexit/earlyexit.go:5, got err=%v:\n%s", err, out)
+	}
+	_ = os.RemoveAll(filepath.Join(tempRepo, "earlyexit"))
+
+	// 9. Skipped TestRapid* test must FAIL.
 	writeFile(t, filepath.Join(tempRepo, "lib", "rapid_test.go"), `package lib
 
 import "testing"
@@ -156,7 +225,7 @@ func TestRapidSkipped(t *testing.T) {
 	t.Skip("skipped")
 }
 `)
-	out, err = runRapidDiffScript(tempRepo, "--base", "master", "--rapid-checks", "20")
+	out, err = runRapidDiffScript(tempRepo, emptyModCache, "--base", "master", "--rapid-checks", "20")
 	if err == nil || !strings.Contains(out, "skipped rapid property test") {
 		t.Fatalf("expected skipped TestRapid* to fail, got err=%v:\n%s", err, out)
 	}
@@ -181,13 +250,18 @@ func findRepoRoot(t *testing.T) string {
 	}
 }
 
-// initTempGitRepo creates a self-contained Go module and Git repo on branch
-// "master" containing tools/rapiddiff, rapid-diff.sh, pre-push, lib, and consumer.
+// initTempGitRepo creates a self-contained offline Go module and Git repo on
+// branch "master" containing tools/rapiddiff, rapid-diff.sh, pre-push, local
+// vendored/cached module replacements, lib, and consumer.
 func initTempGitRepo(t *testing.T, repoRoot string) string {
 	t.Helper()
 	dir := t.TempDir()
 
-	// Copy go.mod/go.sum dependencies pinned in the host module cache so `go test` runs offline.
+	// Stage local copies of the two module dependencies so child go commands run
+	// completely offline with GOPROXY=off and an empty GOMODCACHE.
+	stageLocalModule(t, repoRoot, "go.yaml.in/yaml/v3", filepath.Join(dir, "deps", "yaml"))
+	stageLocalModule(t, repoRoot, "pgregory.net/rapid", filepath.Join(dir, "deps", "rapid"))
+
 	goMod := `module example.com/e2e
 
 go 1.27.0
@@ -196,9 +270,13 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6
 	pgregory.net/rapid v1.3.0
 )
+
+replace (
+	go.yaml.in/yaml/v3 => ./deps/yaml
+	pgregory.net/rapid => ./deps/rapid
+)
 `
 	writeFile(t, filepath.Join(dir, "go.mod"), goMod)
-	copyFile(t, filepath.Join(repoRoot, "go.sum"), filepath.Join(dir, "go.sum"))
 	writeFile(t, filepath.Join(dir, ".gremlins.yaml"), "unleash:\n  exclude-files:\n    - '^excluded/'\n")
 
 	// Copy tools/rapiddiff production files and shell scripts.
@@ -275,6 +353,51 @@ func TestRapidLabel(t *testing.T) {
 	return dir
 }
 
+// stageLocalModule copies a local module's Go sources from repoRoot/vendor or
+// the host module cache into dstDir and ensures a go.mod exists for offline
+// replace directives.
+func stageLocalModule(t *testing.T, repoRoot, modPath, dstDir string) {
+	t.Helper()
+	srcDir := filepath.Join(repoRoot, "vendor", filepath.FromSlash(modPath))
+	if _, err := os.Stat(srcDir); err != nil {
+		cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", modPath)
+		cmd.Dir = repoRoot
+		out, listErr := cmd.CombinedOutput()
+		if listErr != nil {
+			t.Fatalf("resolve local module %s: %v\n%s", modPath, listErr, out)
+		}
+		srcDir = strings.TrimSpace(string(out))
+	}
+	copyDir(t, srcDir, dstDir)
+	modFile := filepath.Join(dstDir, "go.mod")
+	if _, err := os.Stat(modFile); os.IsNotExist(err) {
+		writeFile(t, modFile, "module "+modPath+"\n\ngo 1.21\n")
+	}
+}
+
+// copyDir recursively copies regular files from srcDir to dstDir.
+func copyDir(t *testing.T, srcDir, dstDir string) {
+	t.Helper()
+	err := filepath.WalkDir(srcDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(srcDir, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dstDir, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		copyFile(t, path, target)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("copyDir %s -> %s: %v", srcDir, dstDir, err)
+	}
+}
+
 // writeFile creates parent directories and writes content to path.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
@@ -323,63 +446,76 @@ func mustGit(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
-// runRapidDiffScript executes .github/scripts/rapid-diff.sh in dir and returns combined output.
-func runRapidDiffScript(dir string, args ...string) (string, error) {
+// runRapidDiffScript executes .github/scripts/rapid-diff.sh offline in dir.
+func runRapidDiffScript(dir, emptyModCache string, args ...string) (string, error) {
 	cmd := exec.Command(filepath.Join(dir, ".github", "scripts", "rapid-diff.sh"), args...)
 	cmd.Dir = dir
-	cmd.Env = withoutMiseAndGoFlags(os.Environ())
+	cmd.Env = offlineGoEnv(os.Environ(), emptyModCache)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
-// runHook executes .githooks/pre-push in dir with stdinData on stdin.
-func runHook(dir, stdinData string) (string, error) {
+// runHook executes .githooks/pre-push offline in dir with stdinData on stdin,
+// hiding only `mise` from PATH while preserving every other tool in shared dirs.
+func runHook(t *testing.T, dir, emptyModCache, stdinData string) (string, error) {
+	t.Helper()
 	cmd := exec.Command(filepath.Join(dir, ".githooks", "pre-push"), "origin", "https://example.invalid/repo.git")
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewBufferString(stdinData)
-	// Clear PATH's mise lookup fallback by pointing directly to .github/scripts/rapid-diff.sh
-	// via BASE=master and RAPID_CHECKS=20; the temp repo has no mise.toml so force script path.
-	env := withoutMiseAndGoFlags(os.Environ())
+	env := offlineGoEnv(os.Environ(), emptyModCache)
 	env = append(env, "BASE=master", "RAPID_CHECKS=20")
-	cmd.Env = stripMiseFromPath(env)
+	cmd.Env = hideMiseOnlyFromPath(t, env)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
-// withoutMiseAndGoFlags removes GOFLAGS so nested `go test` runs inside a
-// Gremlins `-short` run behave cleanly.
-func withoutMiseAndGoFlags(env []string) []string {
-	out := make([]string, 0, len(env))
+// offlineGoEnv strips GOFLAGS and forces GOPROXY=off with an empty GOMODCACHE
+// so child go commands prove they never require network downloads.
+func offlineGoEnv(env []string, emptyModCache string) []string {
+	out := make([]string, 0, len(env)+2)
 	for _, kv := range env {
-		if strings.HasPrefix(kv, "GOFLAGS=") {
+		if strings.HasPrefix(kv, "GOFLAGS=") || strings.HasPrefix(kv, "GOPROXY=") || strings.HasPrefix(kv, "GOMODCACHE=") {
 			continue
 		}
 		out = append(out, kv)
 	}
-	return out
+	return append(out, "GOPROXY=off", "GOMODCACHE="+emptyModCache)
 }
 
-// stripMiseFromPath removes directories containing a mise binary so the hook
-// exercises its direct .github/scripts/rapid-diff.sh path inside temp repos
-// that have no mise.toml.
-func stripMiseFromPath(env []string) []string {
+// hideMiseOnlyFromPath replaces any PATH directory containing `mise` with a
+// temporary symlink directory containing every sibling entry except `mise`, so
+// tools like `go` and `jq` sharing that directory remain on PATH.
+func hideMiseOnlyFromPath(t *testing.T, env []string) []string {
+	t.Helper()
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		if !strings.HasPrefix(kv, "PATH=") {
 			out = append(out, kv)
 			continue
 		}
-		var kept []string
+		var updated []string
 		for entry := range strings.SplitSeq(strings.TrimPrefix(kv, "PATH="), string(os.PathListSeparator)) {
 			if entry == "" {
 				continue
 			}
-			if _, err := os.Stat(filepath.Join(entry, "mise")); err == nil {
+			if _, err := os.Stat(filepath.Join(entry, "mise")); err != nil {
+				updated = append(updated, entry)
 				continue
 			}
-			kept = append(kept, entry)
+			shadow := t.TempDir()
+			items, err := os.ReadDir(entry)
+			if err != nil {
+				continue
+			}
+			for _, item := range items {
+				if item.Name() == "mise" {
+					continue
+				}
+				_ = os.Symlink(filepath.Join(entry, item.Name()), filepath.Join(shadow, item.Name()))
+			}
+			updated = append(updated, shadow)
 		}
-		out = append(out, "PATH="+strings.Join(kept, string(os.PathListSeparator)))
+		out = append(out, "PATH="+strings.Join(updated, string(os.PathListSeparator)))
 	}
 	return out
 }

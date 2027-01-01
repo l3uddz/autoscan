@@ -227,7 +227,9 @@ type rapidEventState struct {
 // validateRapidEvents verifies a `go test -json -run '^TestRapid'` stream:
 // no build or test failures, no skipped tests, every [rapid] OK completion
 // matches expectedChecks, and every started TestRapid* test completed rapid.Check.
-func validateRapidEvents(r io.Reader, expectedChecks int) error {
+// It returns the number of completed TestRapid* properties in the stream so
+// callers only credit coverage profiles from binaries that actually ran Rapid.
+func validateRapidEvents(r io.Reader, expectedChecks int) (int, error) {
 	state := &rapidEventState{
 		expectedChecks: expectedChecks,
 		started:        make(map[testKey]bool),
@@ -242,15 +244,18 @@ func validateRapidEvents(r io.Reader, expectedChecks int) error {
 		}
 		var ev testEvent
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
-			return fmt.Errorf("parse go test json event %q: %w", line, err)
+			return 0, fmt.Errorf("parse go test json event %q: %w", line, err)
 		}
 		state.record(ev)
 	}
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("read go test json events: %w", err)
+		return 0, fmt.Errorf("read go test json events: %w", err)
 	}
 
-	return state.finalize()
+	if err := state.finalize(); err != nil {
+		return 0, err
+	}
+	return len(state.completed), nil
 }
 
 // record updates state with one decoded `go test -json` event.
@@ -371,6 +376,9 @@ func groupBlocksByFile(blocks map[blockKey]coverBlock) map[string][]coverBlock {
 
 // evaluateFileCoverage collects uncovered lines, //norapid-suppressed hits,
 // and the count of covered changed blocks for a single production file.
+// Changed executable functions that have no credited instrumentation blocks
+// (such as after TestMain early exit or a binary with zero completed Rapid
+// properties) are treated as unmeasured/uncovered rather than covered.
 func evaluateFileCoverage(
 	file string,
 	ranges []lineRange,
@@ -394,6 +402,8 @@ func evaluateFileCoverage(
 		recordUncoveredLines(touched, analysis.SuppressedLines, uncoveredSet, suppressedSet)
 	}
 
+	recordUnmeasuredFuncs(analysis, ranges, fileBlocks, uncoveredSet, suppressedSet)
+
 	uncovered := sortedIntKeys(uncoveredSet)
 	suppressedLines := sortedIntMapKeys(suppressedSet)
 	hits := make([]suppressedHit, 0, len(suppressedLines))
@@ -401,6 +411,41 @@ func evaluateFileCoverage(
 		hits = append(hits, suppressedHit{File: file, Line: line, Reason: suppressedSet[line]})
 	}
 	return uncovered, hits, coveredBlocks
+}
+
+// recordUnmeasuredFuncs marks changed executable lines inside functions that
+// have no coverprofile block overlapping them as uncovered (or suppressed when
+// annotated with //norapid:).
+func recordUnmeasuredFuncs(
+	analysis *fileAnalysis,
+	ranges []lineRange,
+	fileBlocks []coverBlock,
+	uncoveredSet map[int]bool,
+	suppressedSet map[int]string,
+) {
+	for _, fn := range analysis.ExecFuncs {
+		if hasBlockInRange(fileBlocks, fn.StartLine, fn.EndLine) {
+			continue
+		}
+		var changedLines []int
+		for _, line := range fn.ExecLines {
+			if lineInRanges(line, ranges) {
+				changedLines = append(changedLines, line)
+			}
+		}
+		recordUncoveredLines(changedLines, analysis.SuppressedLines, uncoveredSet, suppressedSet)
+	}
+}
+
+// hasBlockInRange reports whether any credited coverprofile block starts
+// inside [startLine, endLine].
+func hasBlockInRange(fileBlocks []coverBlock, startLine, endLine int) bool {
+	for _, b := range fileBlocks {
+		if b.Key.StartLine >= startLine && b.Key.StartLine <= endLine {
+			return true
+		}
+	}
+	return false
 }
 
 // collectTouchedCodeLines returns the line numbers in [start, end] that are

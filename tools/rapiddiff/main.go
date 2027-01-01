@@ -27,12 +27,20 @@ type cliOptions struct {
 	diffPath    string
 	untracked   string
 	packages    string
-	events      string
-	cover       string
+	runsPath    string
 	fallbackOut string
 	base        string
 	rapidChecks int
 	final       bool
+}
+
+// testRunRecord pairs one test binary's `go test -json` event file with its
+// coverprofile so startup-only runs without completed Rapid tests are never
+// credited as Rapid coverage.
+type testRunRecord struct {
+	Package string `json:"package"`
+	Events  string `json:"events"`
+	Cover   string `json:"cover"`
 }
 
 // main runs the rapiddiff CLI and exits with its status code.
@@ -72,8 +80,7 @@ func parseCLIOptions(args []string, stderr io.Writer) (cliOptions, error) {
 	fs.StringVar(&opts.diffPath, "diff", "", "path to unified diff file")
 	fs.StringVar(&opts.untracked, "untracked", "", "path to NUL-separated untracked files list")
 	fs.StringVar(&opts.packages, "packages", "", "path to go list -json output file")
-	fs.StringVar(&opts.events, "events", "", "comma-separated paths to go test -json event files")
-	fs.StringVar(&opts.cover, "cover", "", "comma-separated paths to Go coverprofile files")
+	fs.StringVar(&opts.runsPath, "runs", "", "path to JSONL manifest pairing per-package events and coverprofiles")
 	fs.StringVar(&opts.fallbackOut, "fallback-out", "", "path to write Phase 2 fallback JSON plan")
 	fs.StringVar(&opts.base, "base", "origin/master", "base git ref label for diagnostics")
 	fs.IntVar(&opts.rapidChecks, "rapid-checks", 100, "expected Rapid case count per property")
@@ -152,21 +159,22 @@ type evaluateInputs struct {
 	analyses map[string]*fileAnalysis
 }
 
-// loadEvaluateInputs validates Rapid events and loads diff, package, coverage,
-// and parsed AST inputs for evaluate mode.
+// loadEvaluateInputs validates per-binary Rapid events and loads diff,
+// package, credited coverage, and parsed AST inputs for evaluate mode.
 func loadEvaluateInputs(opts cliOptions) (*evaluateInputs, error) {
 	patterns, err := loadExcludePatterns(resolveConfigPath(opts.dir, opts.gremlins))
 	if err != nil {
 		return nil, err
 	}
-	if err := validateEventFiles(splitCommaPaths(opts.events), opts.rapidChecks); err != nil {
+	runs, err := readRunsManifest(opts.runsPath)
+	if err != nil {
 		return nil, err
 	}
 	pkgs, plan, changed, err := loadDiffInputs(opts, patterns)
 	if err != nil {
 		return nil, err
 	}
-	blocks, err := loadCoverFiles(splitCommaPaths(opts.cover), plan.ModulePath)
+	blocks, err := loadCreditedCoverage(runs, plan.ModulePath, opts.rapidChecks)
 	if err != nil {
 		return nil, err
 	}
@@ -307,37 +315,78 @@ func readPackagesFile(path string) ([]goPackage, error) {
 	return parseGoListJSON(f)
 }
 
-// validateEventFiles validates each `go test -json` event file in paths.
-func validateEventFiles(paths []string, expectedChecks int) error {
-	for _, path := range paths {
-		f, err := os.Open(path)
-		if err != nil {
-			return fmt.Errorf("open test events %s: %w", path, err)
-		}
-		err = validateRapidEvents(f, expectedChecks)
-		_ = f.Close()
-		if err != nil {
-			return err
-		}
+// readRunsManifest opens and parses a JSONL file of per-package testRunRecord entries.
+func readRunsManifest(path string) ([]testRunRecord, error) {
+	if path == "" {
+		return nil, nil
 	}
-	return nil
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open runs manifest: %w", err)
+	}
+	defer f.Close()
+	return parseRunsManifest(f)
 }
 
-// loadCoverFiles reads and merges all Go coverprofiles in paths.
-func loadCoverFiles(paths []string, modulePath string) (map[blockKey]coverBlock, error) {
-	blocks := make(map[blockKey]coverBlock)
-	for _, path := range paths {
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, fmt.Errorf("open coverprofile %s: %w", path, err)
+// parseRunsManifest decodes JSONL testRunRecord entries from r.
+func parseRunsManifest(r io.Reader) ([]testRunRecord, error) {
+	var runs []testRunRecord
+	scanner := newLineScanner(r)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
 		}
-		err = parseCoverProfile(f, modulePath, blocks)
-		_ = f.Close()
+		var rec testRunRecord
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			return nil, fmt.Errorf("parse runs manifest entry %q: %w", line, err)
+		}
+		runs = append(runs, rec)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read runs manifest: %w", err)
+	}
+	return runs, nil
+}
+
+// loadCreditedCoverage validates each test binary's event stream and merges
+// its coverprofile only when that binary actually completed at least one
+// TestRapid* property.
+func loadCreditedCoverage(runs []testRunRecord, modulePath string, expectedChecks int) (map[blockKey]coverBlock, error) {
+	blocks := make(map[blockKey]coverBlock)
+	for _, run := range runs {
+		completed, err := validateOneEventFile(run.Events, expectedChecks)
 		if err != nil {
+			return nil, err
+		}
+		if completed == 0 || run.Cover == "" {
+			continue
+		}
+		if err := loadOneCoverFile(run.Cover, modulePath, blocks); err != nil {
 			return nil, err
 		}
 	}
 	return blocks, nil
+}
+
+// validateOneEventFile opens and validates one `go test -json` event file.
+func validateOneEventFile(path string, expectedChecks int) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, fmt.Errorf("open test events %s: %w", path, err)
+	}
+	defer f.Close()
+	return validateRapidEvents(f, expectedChecks)
+}
+
+// loadOneCoverFile parses one coverprofile into dst.
+func loadOneCoverFile(path, modulePath string, dst map[blockKey]coverBlock) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open coverprofile %s: %w", path, err)
+	}
+	defer f.Close()
+	return parseCoverProfile(f, modulePath, dst)
 }
 
 // analyzeCompiledFiles parses every active changed production file in rootDir.
@@ -364,21 +413,6 @@ func resolveConfigPath(rootDir, cfgPath string) string {
 		return cfgPath
 	}
 	return filepath.Join(rootDir, cfgPath)
-}
-
-// splitCommaPaths splits a comma-separated list of file paths, omitting empties.
-func splitCommaPaths(raw string) []string {
-	if raw == "" {
-		return nil
-	}
-	var out []string
-	for part := range strings.SplitSeq(raw, ",") {
-		part = strings.TrimSpace(part)
-		if part != "" {
-			out = append(out, part)
-		}
-	}
-	return out
 }
 
 // writeDirectiveIssues prints all escape-hatch and TestRapid naming violations.

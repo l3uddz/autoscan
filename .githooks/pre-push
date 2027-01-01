@@ -1,21 +1,32 @@
 #!/usr/bin/env bash
-# Enforce Rapid property coverage and escape-hatch annotation rules on changed
-# Go code before push. Enable with: mise run setup (git config core.hooksPath .githooks).
+# Enforce Rapid property coverage and escape-hatch annotation rules on every
+# outgoing branch commit before push. Enable with:
+#   mise run setup  (git config core.hooksPath .githooks)
 set -euo pipefail
 
-# Read push ref specs from stdin; skip tag pushes and branch deletions.
+# Collect unique non-delete outgoing branch OIDs from git's pre-push stdin.
 zero_oid="0000000000000000000000000000000000000000"
-has_branch_push=0
+pushed_oids=()
 while read -r local_ref local_oid _ _; do
   case "${local_ref:-}" in
     refs/heads/*)
-      if [[ "${local_oid:-}" != "$zero_oid" ]]; then
-        has_branch_push=1
+      if [[ -n "${local_oid:-}" && "$local_oid" != "$zero_oid" ]]; then
+        already_seen=0
+        for seen in "${pushed_oids[@]+"${pushed_oids[@]}"}"; do
+          if [[ "$seen" == "$local_oid" ]]; then
+            already_seen=1
+            break
+          fi
+        done
+        if (( already_seen == 0 )); then
+          pushed_oids+=("$local_oid")
+        fi
       fi
       ;;
   esac
 done
-if (( has_branch_push == 0 )); then
+
+if (( ${#pushed_oids[@]} == 0 )); then
   exit 0
 fi
 
@@ -30,16 +41,58 @@ if [[ -z "$base" ]]; then
   fi
 fi
 
-merge_base="$(GIT_CONFIG_GLOBAL=/dev/null git merge-base "$base" HEAD 2>/dev/null || true)"
-[[ -n "$merge_base" ]] || exit 0
+head_oid="$(git rev-parse --verify --quiet HEAD 2>/dev/null || true)"
+dirty_go="$(GIT_CONFIG_GLOBAL=/dev/null git -c core.quotepath=false status --porcelain -- '*.go')"
 
-changed="$(GIT_CONFIG_GLOBAL=/dev/null git -c core.quotepath=false diff --no-ext-diff --name-only "$merge_base" -- '*.go')"
-untracked="$(GIT_CONFIG_GLOBAL=/dev/null git -c core.quotepath=false ls-files --others --exclude-standard -- '*.go')"
-if [[ -z "$changed" && -z "$untracked" ]]; then
-  exit 0
-fi
+run_rapid_diff_in() {
+  local workdir="$1"
+  local diff_base="$2"
+  if [[ "$workdir" == "$PWD" ]] && command -v mise >/dev/null 2>&1 && [[ -f "$workdir/mise.toml" ]]; then
+    BASE="$diff_base" mise run rapid:diff
+  elif command -v mise >/dev/null 2>&1 && [[ -f "$PWD/mise.toml" ]]; then
+    local mise_path
+    mise_path="$(mise exec -- printenv PATH)"
+    (cd "$workdir" && PATH="$mise_path" .github/scripts/rapid-diff.sh --base "$diff_base")
+  else
+    (cd "$workdir" && .github/scripts/rapid-diff.sh --base "$diff_base")
+  fi
+}
 
-if command -v mise >/dev/null 2>&1; then
-  exec env BASE="$base" mise run rapid:diff
-fi
-exec .github/scripts/rapid-diff.sh --base "$base"
+tmp_dirs=()
+cleanup() {
+  local d
+  for d in "${tmp_dirs[@]+"${tmp_dirs[@]}"}"; do
+    rm -rf "$d"
+  done
+}
+trap cleanup EXIT
+
+for oid in "${pushed_oids[@]}"; do
+  merge_base="$(GIT_CONFIG_GLOBAL=/dev/null git merge-base "$base" "$oid" 2>/dev/null || true)"
+  [[ -n "$merge_base" ]] || continue
+
+  changed="$(GIT_CONFIG_GLOBAL=/dev/null git -c core.quotepath=false diff --no-ext-diff --name-only "$merge_base" "$oid" -- '*.go')"
+  if [[ -z "$changed" ]]; then
+    continue
+  fi
+
+  # Fast path: the pushed OID matches a clean Go checkout, so verify in place.
+  if [[ "$oid" == "$head_oid" && -z "$dirty_go" ]]; then
+    run_rapid_diff_in "$PWD" "$merge_base"
+    continue
+  fi
+
+  # Outgoing commit differs from the working tree (for example pushing another
+  # branch or pushing while Go edits are uncommitted): verify its exact tree in
+  # an isolated shared clone without touching the caller's checkout or worktrees.
+  tmp_repo="$(mktemp -d)"
+  tmp_dirs+=("$tmp_repo")
+  GIT_CONFIG_GLOBAL=/dev/null git clone --quiet --shared --no-checkout "$PWD" "$tmp_repo"
+  GIT_CONFIG_GLOBAL=/dev/null git -C "$tmp_repo" checkout --quiet "$oid"
+  if [[ -d "$PWD/vendor" && ! -e "$tmp_repo/vendor" ]] &&
+    cmp -s "$PWD/go.mod" "$tmp_repo/go.mod" &&
+    cmp -s "$PWD/go.sum" "$tmp_repo/go.sum"; then
+    ln -s "$PWD/vendor" "$tmp_repo/vendor"
+  fi
+  run_rapid_diff_in "$tmp_repo" "$merge_base"
+done
