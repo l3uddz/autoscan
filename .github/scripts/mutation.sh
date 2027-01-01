@@ -27,6 +27,10 @@ if (( ${#mutators[@]} == 0 )); then
 fi
 echo "Gremlins mutators: ${mutators[*]}"
 
+# Reject bare or malformed //nomutant and //norapid annotations before Gremlins
+# runs, because Gremlins accepts reasonless //nomutant:<type> comments.
+go run ./tools/rapiddiff -mode=directives -dir=. -gremlins=.gremlins.yaml >/dev/null
+
 # Give the baseline and each mutant the same inputs. A killed mutant must
 # not leave a Rapid failure in the checkout for future tests to replay.
 export RAPID_SEED=1 RAPID_NOFAILFILE=true

@@ -31,8 +31,10 @@ start a library scan for the folder.
 | `processor/` | Scan queue and SQLite datastore |
 | `processor/migrations/` | Embedded SQL migrations for the datastore |
 | `migrate/` | Migration runner |
+| `tools/rapiddiff/` | Diff-scoped Rapid property coverage and escape-hatch annotation analyzer |
 | `docker/Dockerfile` | Container image, built from the goreleaser output in `dist/` |
 | `.golangci.yml` | golangci-lint configuration: the formatter, the linters, and the complexity limit that `mise run lint` checks |
+| `.githooks/pre-push` | Local pre-push hook configured via `mise run setup` that runs `mise run rapid:diff` |
 
 ## Code changes
 
@@ -84,9 +86,11 @@ Apply SOLID, KISS, DRY, and YAGNI to each code change.
 
 ## Checks
 
-You need [mise](https://mise.jdx.dev). Run `mise install` once to install
-the Go, goreleaser, golangci-lint, deadcode, jq and Gremlins versions from `mise.toml`. CI
-installs the same versions. Run `mise tasks` to list the tasks.
+You need [mise](https://mise.jdx.dev). Run `mise run setup` once per clone to
+install the Go, goreleaser, golangci-lint, deadcode, jq and Gremlins versions
+from `mise.toml` and point Git at `.githooks/` (`git config core.hooksPath .githooks`),
+which enables the local `pre-push` Rapid diff coverage gate. CI installs the
+same toolchain versions. Run `mise tasks` to list the tasks.
 
 The required `build` job runs the following commands in order before
 packaging a PR. Run the same commands before you push.
@@ -95,23 +99,54 @@ packaging a PR. Run the same commands before you push.
 mise run vendor
 mise run test
 mise run lint
+mise run rapid:diff
 mise run rapid
 mise run mutation
 ```
+
+**Mandatory for changed production Go code:** Every added or modified
+executable production Go line MUST be covered by at least one `TestRapid...`
+property (in its own package or a consuming package) AND kill every Gremlins
+mutant. Both `.githooks/pre-push` and PR CI enforce property coverage via
+`mise run rapid:diff`, PR CI runs the full 1,000-case property campaign via
+`mise run rapid`, and PR CI enforces 100% mutant efficacy and 100% mutant
+coverage via `mise run mutation`. This is a hard merge gate, not optional
+guidance.
 
 `mise run vendor` runs `go mod tidy` and then creates `vendor/`. Git ignores
 `vendor/`. Do not commit it. If `go mod tidy` changes `go.mod` or `go.sum`,
 commit those changes with the change that caused them. If `go mod tidy`
 changes the committed files, CI fails.
 
-`mise run test` includes the Rapid properties under the race detector.
-`mise run rapid` runs them again with fresh inputs and no Go result cache.
-PR builds require 1,000 cases per property in every package before Gremlins.
-For a larger backfill, run `RAPID_CHECKS=10000 mise run rapid`.
+`mise run test` runs all Go unit, integration, and Rapid tests (including tests
+for `tools/rapiddiff` and `.github/scripts/rapid-diff.sh`) under the race
+detector.
+
+`mise run rapid:diff` verifies that every added or modified executable
+production Go line since the merge base with `origin/master` (`BASE=<ref>`
+overrides it) is executed by at least one `TestRapid...` property (falling back
+to consuming packages when properties live there), while sharing
+`unleash.exclude-files` from `.gremlins.yaml`. It also runs in
+`.githooks/pre-push` and in PR CI before `mise run rapid`.
 
 - Use a top-level `TestRapid...` test with `rapid.Check` in the package that
-  owns the behavior. Extend its generators and expectations when a rule
-  changes. The check fails on missing, skipped or incomplete properties.
+  owns the behavior (or in a consuming package when the behavior is tested
+  through callers). Extend its generators and expectations whenever you add or
+  change production code.
+- Both `mise run rapid:diff` and `mise run lint` reject unregistered `Test*`
+  functions that call `rapid.Check` or `rapid.MakeCheck` without the
+  `TestRapid` prefix, as well as skipped or incomplete `TestRapid...` runs.
+- Only for strictly non-property-testable wiring or untestable OS/error paths,
+  annotate the specific function or statement with `//norapid: <reason>`
+  (inline on a statement or function `{`, own-line above a statement, or in a
+  function doc comment). Bare `//norapid`, empty reasons, dangling directives,
+  and file-level `//norapid:` directives fail the gate.
+
+`mise run rapid` runs 1,000 fresh cases per Rapid property in every package
+with no Go test cache. PR builds require 1,000 cases per property in every
+package before Gremlins. For a larger backfill, run
+`RAPID_CHECKS=10000 mise run rapid`.
+
 - Assert observable results such as delivered folder identities, HTTP
   responses or committed rows. Keep a fixed example for each confirmed bug.
 - Replay the reported seed, for example
@@ -119,9 +154,10 @@ For a larger backfill, run `RAPID_CHECKS=10000 mise run rapid`.
   Gremlins gives every mutant the same inputs and disables failure file
   writes so intentional failures leave no examples behind.
 
-`mise run lint` runs golangci-lint with the configuration in `.golangci.yml`
-and checks for unreachable production functions with `deadcode ./cmd/autoscan`.
-A lint failure fails the `build` job.
+`mise run lint` runs golangci-lint with the configuration in `.golangci.yml`,
+audits `//norapid:` / `//nomutant:` escape-hatch annotations and `TestRapid`
+naming, and checks for unreachable production functions with
+`deadcode ./cmd/autoscan`. A lint failure fails the `build` job.
 
 - `golangci-lint fmt --diff` fails if a file needs `gofmt`. Then run
   `mise run format`, which rewrites the files in the `gofmt` format.
@@ -151,10 +187,12 @@ event. Push and release builds skip this step.
 - The launcher ignores global Git settings and `GIT_EXTERNAL_DIFF` in diff
   mode. If `diff.external` is still set, it stops because a driver can hide
   changed lines. Disable the driver or run `mise run mutation:full`.
-- Both mutation tasks enable every mutator and run tests in short mode.
-  A surviving or uncovered mutant fails the check. Add a test for the
-  behavior it changes. For a mutation that cannot be observed in the test
-  process, explain why on that line with `//nomutant:<mutator> <reason>`.
+- Both mutation tasks enable every mutator, audit escape-hatch annotations,
+  and run tests in short mode. A surviving or uncovered mutant fails the check.
+  Add a test for the behavior it changes. Only for a mutation that cannot be
+  observed in the test process, explain why on that line with
+  `//nomutant:<mutator> <reason>`. Bare `//nomutant`, spaced `// nomutant:...`,
+  and reasonless `//nomutant:<mutator>` annotations fail the gate.
 - Gremlins retries timeouts one at a time. Check repeated timeouts for
   hangs. They are reported separately from the two 100% thresholds.
 - Run `mise run mutation:full` before releases and when upgrading Gremlins.
