@@ -5,7 +5,9 @@ context: |
   - Keep changes cross-platform safe across Linux and darwin (for example, `syscall.Stat_t` field widths differ between Linux and darwin).
   - Existing SQLite migrations in `processor/migrations/` are immutable once released; schema changes add a new numbered SQL file and preserve `schema_migration` (`component = 'processor'`) compatibility.
   - Preserve `config.yml` compatibility (Go duration strings and bare numeric nanoseconds, YAML merge keys `<<`, `KnownFields(true)`, explicit null zero values) and HTTP webhook / `/status` contracts unless a breaking change is explicitly requested.
-  - Code quality gates run via `mise run vendor`, `mise run test`, and `mise run lint`. Never suppress lint findings with `//nolint` comments; adjust `.golangci.yml` with a rationale comment only when agreed.
+  - Code quality gates run in CI order via `mise run vendor`, `mise run test`, `mise run lint`, `mise run rapid:diff`, `mise run rapid`, and `mise run mutation`. Never suppress lint findings with `//nolint` comments; adjust `.golangci.yml` with a rationale comment only when agreed.
+  - Every added or modified executable production Go line MUST be covered by a `TestRapid...` property (enforced by `mise run rapid:diff`, `.githooks/pre-push`, and PR CI) and kill all Gremlins mutants (`mise run mutation`, 100% efficacy and 100% mutant coverage). Escape hatches (`//norapid: <reason>` and `//nomutant:<mutator> <reason>`) require a non-empty reason and are restricted to non-property-testable wiring or unobservable OS/error paths.
+  - Run `mise run setup` once per clone to install pinned tools and enable `.githooks/pre-push`.
   - Update `README.md` whenever user-facing behavior or configuration changes.
   - Track work in GitHub issues on `l3uddz/autoscan`, work on short-lived branches `<type>/<issue>-<slug>` from `master`, and use Conventional Commits subjects (<=72 chars, lowercase scope).
   - Always archive completed OpenSpec changes (`openspec archive`) and commit the synced specs/archive before reporting a PR as ready for review.
@@ -20,13 +22,15 @@ rules:
   design:
     - Document key design tradeoffs, why tempting abstractions were rejected (KISS/YAGNI), and cross-platform implications (Linux and darwin).
   tasks:
-    - Group tasks into small, reviewable commits that keep tests and linters green, ending with `mise run vendor`, `mise run test`, and `mise run lint`.
+    - Group tasks into small, reviewable commits that keep tests and linters green, ending with `mise run vendor`, `mise run test`, `mise run lint`, `mise run rapid:diff`, `mise run rapid`, and `mise run mutation`.
+    - Every task plan that adds or changes production Go code MUST include adding or updating `TestRapid...` properties covering the changed behavior and killing all mutants in changed lines.
 
 operations:
   apply:
     guidance:
       - Preserve observable behavior during refactors; keep any intentional behavior change in its own commit.
-      - Run `mise run vendor`, `mise run test`, and `mise run lint` before reporting completion.
+      - Add or update `TestRapid...` properties covering every added or modified executable production Go line and ensure all Gremlins mutants in changed lines are killed.
+      - Run `mise run vendor`, `mise run test`, `mise run lint`, `mise run rapid:diff`, `mise run rapid`, and `mise run mutation` before reporting completion.
       - Archive the OpenSpec change (`openspec archive`) before telling the user a PR is ready for review.
   archive:
     guidance:
