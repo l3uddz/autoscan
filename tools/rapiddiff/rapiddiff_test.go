@@ -205,22 +205,28 @@ func TestReverseImportersDirectAndTransitive(t *testing.T) {
 func TestImportHelpersEdgeCases(t *testing.T) {
 	t.Parallel()
 
-	if isRapidCheckCall(&ast.FuncLit{}, map[string]bool{"rapid": true}) {
+	if isRapidCheckCall(&ast.FuncLit{}, map[string]bool{"rapid": true}, nil) {
 		t.Fatalf("FuncLit is not a rapid check call")
 	}
-	if isRapidCheckCall(&ast.SelectorExpr{X: &ast.Ident{Name: "other"}, Sel: &ast.Ident{Name: "Check"}}, map[string]bool{"rapid": true}) {
+	if isRapidCheckCall(&ast.SelectorExpr{X: &ast.Ident{Name: "other"}, Sel: &ast.Ident{Name: "Check"}}, map[string]bool{"rapid": true}, nil) {
 		t.Fatalf("other.Check must not match rapid")
 	}
-	if isRapidCheckCall(&ast.SelectorExpr{X: &ast.CallExpr{}, Sel: &ast.Ident{Name: "Check"}}, map[string]bool{"rapid": true}) {
+	if isRapidCheckCall(&ast.SelectorExpr{X: &ast.CallExpr{}, Sel: &ast.Ident{Name: "Check"}}, map[string]bool{"rapid": true}, nil) {
 		t.Fatalf("non-ident selector must not match rapid")
 	}
-	if !isRapidCheckCall(&ast.Ident{Name: "MakeCheck"}, map[string]bool{".": true}) {
+	if isRapidCheckCall(&ast.SelectorExpr{X: &ast.Ident{Name: "rapid"}, Sel: &ast.Ident{Name: "Check"}}, map[string]bool{"rapid": true}, map[string]bool{"rapid": true}) {
+		t.Fatalf("shadowed rapid.Check must not match rapid")
+	}
+	if !isRapidCheckCall(&ast.Ident{Name: "MakeCheck"}, map[string]bool{".": true}, nil) {
 		t.Fatalf("dot-imported MakeCheck must match rapid")
 	}
-	if isRapidCheckCall(&ast.Ident{Name: "Check"}, map[string]bool{"rapid": true}) {
+	if isRapidCheckCall(&ast.Ident{Name: "MakeCheck"}, map[string]bool{".": true}, map[string]bool{"MakeCheck": true}) {
+		t.Fatalf("shadowed dot-imported MakeCheck must not match rapid")
+	}
+	if isRapidCheckCall(&ast.Ident{Name: "Check"}, map[string]bool{"rapid": true}, nil) {
 		t.Fatalf("non-dot-imported Check must not match rapid")
 	}
-	if isRapidCheckCall(&ast.Ident{Name: "Other"}, map[string]bool{".": true}) {
+	if isRapidCheckCall(&ast.Ident{Name: "Other"}, map[string]bool{".": true}, nil) {
 		t.Fatalf("dot-imported Other must not match rapid")
 	}
 	if isUnregisteredTestName("Helper") || isUnregisteredTestName("TestMain") || isUnregisteredTestName("TestRapidOk") {

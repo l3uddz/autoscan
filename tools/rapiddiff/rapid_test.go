@@ -395,16 +395,84 @@ import (
 	"testing"
 	"pgregory.net/rapid"
 )
+type fakeRapid struct{ Check func() }
 func getFn() func() { return func() {} }
 func TestOtherCalls(t *testing.T) {
 	_ = rapid.Int()
 	fmt.Println("hi")
 	getFn()()
 	func() {}()
+	{
+		rapid := fakeRapid{Check: func() {}}
+		(rapid.Check)()
+	}
+	var x int
+	x = 1
+	_ = x
+	if rapid := (fakeRapid{Check: func() {}}); true {
+		rapid.Check()
+	} else {
+		var rapid = fakeRapid{Check: func() {}}
+		rapid.Check()
+	}
+	for rapid := (fakeRapid{Check: func() {}}); false; rapid = (fakeRapid{}) {
+		rapid.Check()
+	}
+loop:
+	for _, rapid := range []fakeRapid{{Check: func() {}}} {
+		rapid.Check()
+		break loop
+	}
+	var idx int
+	for idx = range []int{1} {
+		_ = idx
+	}
+	switch rapid := any(fakeRapid{Check: func() {}}).(type) {
+	case fakeRapid:
+		rapid.Check()
+	}
+	switch rapid := (fakeRapid{Check: func() {}}); true {
+	case true:
+		rapid.Check()
+	}
+	ch := make(chan fakeRapid, 1)
+	select {
+	case rapid := <-ch:
+		rapid.Check()
+	default:
+	}
+	_ = func(rapid fakeRapid) (out int) {
+		rapid.Check()
+		return out
+	}
+	{
+		type rapid struct{}
+		_ = rapid{}
+	}
 }
 `
 		if iss, err := auditTestFileRapidNames("sample/other_test.go", []byte(nonRapidCalls)); err != nil || len(iss) != 0 {
-			rt.Fatalf("non-rapid Check calls should produce 0 issues, got %v, %v", iss, err)
+			rt.Fatalf("non-rapid and shadowed Check calls should produce 0 issues, got %v, %v", iss, err)
+		}
+		// Unshadowed calls across block/control/closure/LHS/RHS/case/comm positions must still be flagged.
+		unshadowedCases := []string{
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestAfterBlockShadow(t *testing.T) {\n\t{ rapid := struct{ Check func() }{}; (rapid.Check)() }\n\t((rapid).Check)(t, func(rt *rapid.T) {})\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInDefineRHS(t *testing.T) {\n\trapid := rapid.MakeCheck(func(rt *rapid.T) {})\n\t_ = rapid\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInAssignLHS(t *testing.T) {\n\tvar arr [1]int\n\tarr[len(fmt.Sprint(rapid.MakeCheck(func(rt *rapid.T) {})))%1] = 1\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInDeclInit(t *testing.T) {\n\tvar rapid = rapid.MakeCheck(func(rt *rapid.T) {})\n\t_ = rapid\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInRangeX(t *testing.T) {\n\tfor range []any{rapid.MakeCheck(func(rt *rapid.T) {})} {}\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInRangeAssignKey(t *testing.T) {\n\tvar arr [1]int\n\tfor arr[len(fmt.Sprint(rapid.MakeCheck(func(rt *rapid.T) {})))%1] = range []int{1} {}\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInSwitchCase(t *testing.T) {\n\tswitch any(nil) {\n\tcase rapid.MakeCheck(func(rt *rapid.T) {}):\n\t}\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInSelectComm(t *testing.T) {\n\tch := make(chan any, 1)\n\tselect {\n\tcase ch <- rapid.MakeCheck(func(rt *rapid.T) {}):\n\t}\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInFuncLit(t *testing.T) {\n\tf := func() { rapid.Check(t, func(rt *rapid.T) {}) }\n\tf()\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInIfCond(t *testing.T) {\n\tif x := 1; x > 0 && rapid.MakeCheck(func(rt *rapid.T) {}) != nil {}\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInIfBody(t *testing.T) {\n\tif true { rapid.Check(t, func(rt *rapid.T) {}) }\n}\n",
+			"package sample\nimport (\n\t\"testing\"\n\t\"pgregory.net/rapid\"\n)\nfunc TestInSecondClosure(t *testing.T) {\n\t_ = []any{func() { rapid.Check(t, func(rt *rapid.T) {}) }, func() {}}\n}\n",
+		}
+		for i, src := range unshadowedCases {
+			if iss, err := auditTestFileRapidNames("sample/unshadowed_test.go", []byte(src)); err != nil || len(iss) != 1 {
+				rt.Fatalf("unshadowed case %d expected 1 issue, got %v err=%v", i, iss, err)
+			}
 		}
 		// Sort ordering across multiple files, lines, and messages.
 		multiIssues := []directiveIssue{

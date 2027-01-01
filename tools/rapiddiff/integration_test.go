@@ -71,6 +71,14 @@ func Classify(n int) string {
 	if !strings.Contains(hookOut, "lib/lib.go:6") {
 		t.Fatalf("expected pre-push hook output to report lib/lib.go:6, got:\n%s", hookOut)
 	}
+	// HEAD:feat refspec supplies "HEAD" as local_ref and "refs/heads/feat" as remote_ref.
+	headRefOut, headRefErr := runHook(t, tempRepo, emptyModCache, "HEAD "+featOID+" refs/heads/feat 0000000000000000000000000000000000000000\n")
+	if headRefErr == nil {
+		t.Fatalf("expected pre-push hook to fail on HEAD:feat refspec push, got:\n%s", headRefOut)
+	}
+	if !strings.Contains(headRefOut, "lib/lib.go:6") {
+		t.Fatalf("expected pre-push hook output for HEAD:feat to report lib/lib.go:6, got:\n%s", headRefOut)
+	}
 	delOut, delErr := runHook(t, tempRepo, emptyModCache, "(delete) 0000000000000000000000000000000000000000 refs/heads/old "+featOID+"\n")
 	if delErr != nil {
 		t.Fatalf("expected pre-push hook to skip branch deletion, got %v:\n%s", delErr, delOut)
@@ -394,7 +402,9 @@ func stageLocalModule(t *testing.T, repoRoot, modPath, dstDir string) {
 	}
 }
 
-// copyDir recursively copies regular files from srcDir to dstDir.
+// copyDir recursively copies non-test module source files from srcDir to
+// dstDir, omitting *_test.go files, testdata, and .git metadata so cached
+// module copies match vendored dependency trees.
 func copyDir(t *testing.T, srcDir, dstDir string) {
 	t.Helper()
 	err := filepath.WalkDir(srcDir, func(path string, d fs.DirEntry, walkErr error) error {
@@ -405,15 +415,43 @@ func copyDir(t *testing.T, srcDir, dstDir string) {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dstDir, rel)
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			if path != srcDir && (d.Name() == "testdata" || d.Name() == ".git") {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(filepath.Join(dstDir, rel), 0o755)
 		}
-		copyFile(t, path, target)
+		if strings.HasSuffix(d.Name(), "_test.go") {
+			return nil
+		}
+		copyFile(t, path, filepath.Join(dstDir, rel))
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("copyDir %s -> %s: %v", srcDir, dstDir, err)
+	}
+}
+
+// TestCopyDirOmitsUpstreamTests verifies staging cached module sources drops
+// *_test.go files and testdata directories while keeping production Go files.
+func TestCopyDirOmitsUpstreamTests(t *testing.T) {
+	t.Parallel()
+	src := t.TempDir()
+	dst := t.TempDir()
+	writeFile(t, filepath.Join(src, "rapid.go"), "package rapid\n")
+	writeFile(t, filepath.Join(src, "rapid_test.go"), "package rapid\nfunc TestFailure_Trivial() {}\n")
+	writeFile(t, filepath.Join(src, "testdata", "sample.txt"), "data\n")
+
+	copyDir(t, src, dst)
+
+	if _, err := os.Stat(filepath.Join(dst, "rapid.go")); err != nil {
+		t.Fatalf("expected rapid.go copied: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "rapid_test.go")); !os.IsNotExist(err) {
+		t.Fatalf("expected rapid_test.go omitted, got err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "testdata")); !os.IsNotExist(err) {
+		t.Fatalf("expected testdata omitted, got err=%v", err)
 	}
 }
 

@@ -4,11 +4,12 @@
 #   mise run setup  (git config core.hooksPath .githooks)
 set -euo pipefail
 
-# Collect unique non-delete outgoing branch OIDs from git's pre-push stdin.
+# Collect unique non-delete outgoing branch OIDs from git's pre-push stdin,
+# selecting by destination ref so refspecs such as "HEAD:feat" are checked.
 zero_oid="0000000000000000000000000000000000000000"
 pushed_oids=()
-while read -r local_ref local_oid _ _; do
-  case "${local_ref:-}" in
+while read -r _ local_oid remote_ref _; do
+  case "${remote_ref:-}" in
     refs/heads/*)
       if [[ -n "${local_oid:-}" && "$local_oid" != "$zero_oid" ]]; then
         already_seen=0

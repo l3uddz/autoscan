@@ -8,6 +8,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -607,7 +608,7 @@ func auditTestFileRapidNames(relPath string, src []byte) ([]directiveIssue, erro
 		if !isUnregisteredTestName(fn.Name.Name) {
 			continue
 		}
-		if callsRapidCheck(fn.Body, rapidNames) {
+		if callsRapidCheck(fn, rapidNames) {
 			issues = append(issues, directiveIssue{
 				File:    relPath,
 				Line:    fset.Position(fn.Pos()).Line,
@@ -646,13 +647,221 @@ func isUnregisteredTestName(name string) bool {
 	return !strings.HasPrefix(name, "TestRapid")
 }
 
-// callsRapidCheck reports whether body directly invokes rapid.Check or
-// rapid.MakeCheck through any identifier in rapidNames.
-func callsRapidCheck(body *ast.BlockStmt, rapidNames map[string]bool) bool {
+// rapidCallScanner walks a test function AST while tracking lexical bindings
+// so calls through local variables or parameters that shadow a Rapid import
+// are not mistaken for rapid.Check or rapid.MakeCheck.
+type rapidCallScanner struct {
+	rapidNames map[string]bool
+}
+
+// callsRapidCheck reports whether fn directly invokes rapid.Check or
+// rapid.MakeCheck through any unshadowed identifier in rapidNames.
+func callsRapidCheck(fn *ast.FuncDecl, rapidNames map[string]bool) bool {
+	s := rapidCallScanner{rapidNames: rapidNames}
+	scope := make(map[string]bool)
+	bindFuncType(fn.Type, scope)
+	return s.scanBlock(fn.Body.List, scope)
+}
+
+// bindFuncType records parameter and named result identifiers of ft in scope.
+func bindFuncType(ft *ast.FuncType, scope map[string]bool) {
+	bindFieldList(ft.Params, scope)
+	bindFieldList(ft.Results, scope)
+}
+
+// bindFieldList records every named field identifier of fl in scope.
+func bindFieldList(fl *ast.FieldList, scope map[string]bool) {
+	if fl == nil {
+		return
+	}
+	for _, field := range fl.List {
+		bindIdents(field.Names, scope)
+	}
+}
+
+// bindIdents marks every identifier name in idents as shadowed in scope.
+func bindIdents(idents []*ast.Ident, scope map[string]bool) {
+	for _, id := range idents {
+		scope[id.Name] = true
+	}
+}
+
+// bindExprIdents marks identifier expressions in exprs as shadowed in scope.
+func bindExprIdents(exprs []ast.Expr, scope map[string]bool) {
+	for _, expr := range exprs {
+		if ident, ok := expr.(*ast.Ident); ok {
+			scope[ident.Name] = true
+		}
+	}
+}
+
+// scanBlock scans stmts sequentially in a cloned child scope of outer.
+func (s rapidCallScanner) scanBlock(stmts []ast.Stmt, outer map[string]bool) bool {
+	scope := maps.Clone(outer)
+	for _, stmt := range stmts {
+		if s.scanStmt(stmt, scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// scanStmt inspects stmt under scope, updating scope for block-local bindings
+// after scanning any right-hand-side expressions.
+func (s rapidCallScanner) scanStmt(stmt ast.Stmt, scope map[string]bool) bool {
+	if stmt == nil {
+		return false
+	}
+	switch st := stmt.(type) {
+	case *ast.BlockStmt:
+		return s.scanBlock(st.List, scope)
+	case *ast.AssignStmt:
+		return s.scanAssignStmt(st, scope)
+	case *ast.DeclStmt:
+		return s.scanDeclStmt(st, scope)
+	case *ast.LabeledStmt:
+		return s.scanStmt(st.Stmt, scope)
+	case *ast.SelectStmt:
+		return s.scanBlock(st.Body.List, scope)
+	case *ast.CaseClause:
+		return s.scanCaseClause(st, scope)
+	case *ast.CommClause:
+		return s.scanCommClause(st, scope)
+	default:
+		return s.scanControlStmt(st, scope)
+	}
+}
+
+// scanControlStmt inspects control-flow statements that open their own
+// implicit lexical block, falling back to expression scanning otherwise.
+func (s rapidCallScanner) scanControlStmt(stmt ast.Stmt, outer map[string]bool) bool {
+	switch st := stmt.(type) {
+	case *ast.IfStmt:
+		return s.scanScopedNodes(outer, st.Init, st.Cond, st.Body, st.Else)
+	case *ast.ForStmt:
+		return s.scanScopedNodes(outer, st.Init, st.Cond, st.Post, st.Body)
+	case *ast.SwitchStmt:
+		return s.scanScopedNodes(outer, st.Init, st.Tag, st.Body)
+	case *ast.TypeSwitchStmt:
+		return s.scanScopedNodes(outer, st.Init, st.Assign, st.Body)
+	case *ast.RangeStmt:
+		return s.scanRangeStmt(st, outer)
+	default:
+		return s.scanExpr(stmt, outer)
+	}
+}
+
+// scanScopedNodes scans nodes in order inside a cloned child scope of outer.
+func (s rapidCallScanner) scanScopedNodes(outer map[string]bool, nodes ...ast.Node) bool {
+	scope := maps.Clone(outer)
+	for _, n := range nodes {
+		if n == nil {
+			continue
+		}
+		if stmt, ok := n.(ast.Stmt); ok {
+			if s.scanStmt(stmt, scope) {
+				return true
+			}
+			continue
+		}
+		if s.scanExpr(n, scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// scanAssignStmt scans assignment right-hand sides before binding LHS names
+// for short variable declarations (:=), or scans both sides for assignments.
+func (s rapidCallScanner) scanAssignStmt(st *ast.AssignStmt, scope map[string]bool) bool {
+	if s.scanExprs(st.Rhs, scope) {
+		return true
+	}
+	if st.Tok == token.DEFINE {
+		bindExprIdents(st.Lhs, scope)
+		return false
+	}
+	return s.scanExprs(st.Lhs, scope)
+}
+
+// scanDeclStmt scans local var/const initializers before binding declared names.
+func (s rapidCallScanner) scanDeclStmt(st *ast.DeclStmt, scope map[string]bool) bool {
+	if decl, ok := st.Decl.(*ast.GenDecl); ok {
+		for _, spec := range decl.Specs {
+			if s.scanDeclSpec(spec, scope) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// scanDeclSpec scans one local value or type spec, binding names after values.
+func (s rapidCallScanner) scanDeclSpec(spec ast.Spec, scope map[string]bool) bool {
+	switch sp := spec.(type) {
+	case *ast.ValueSpec:
+		if s.scanExprs(sp.Values, scope) {
+			return true
+		}
+		bindIdents(sp.Names, scope)
+	case *ast.TypeSpec:
+		bindIdents([]*ast.Ident{sp.Name}, scope)
+	}
+	return false
+}
+
+// scanRangeStmt scans a for-range statement in its own child scope.
+func (s rapidCallScanner) scanRangeStmt(st *ast.RangeStmt, outer map[string]bool) bool {
+	scope := maps.Clone(outer)
+	if s.scanExpr(st.X, scope) {
+		return true
+	}
+	if st.Tok == token.DEFINE {
+		bindExprIdents([]ast.Expr{st.Key, st.Value}, scope)
+	} else if s.scanExprs([]ast.Expr{st.Key, st.Value}, scope) {
+		return true
+	}
+	return s.scanBlock(st.Body.List, scope)
+}
+
+// scanCaseClause scans a switch case header and body in a child scope.
+func (s rapidCallScanner) scanCaseClause(st *ast.CaseClause, outer map[string]bool) bool {
+	scope := maps.Clone(outer)
+	return s.scanExprs(st.List, scope) || s.scanBlock(st.Body, scope)
+}
+
+// scanCommClause scans a select communication clause and body in a child scope.
+func (s rapidCallScanner) scanCommClause(st *ast.CommClause, outer map[string]bool) bool {
+	scope := maps.Clone(outer)
+	return s.scanStmt(st.Comm, scope) || s.scanBlock(st.Body, scope)
+}
+
+// scanExprs scans each expression in exprs under scope.
+func (s rapidCallScanner) scanExprs(exprs []ast.Expr, scope map[string]bool) bool {
+	for _, expr := range exprs {
+		if s.scanExpr(expr, scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// scanExpr walks root under scope, descending into nested function literals
+// with their own child scopes so parameter shadowing is respected.
+func (s rapidCallScanner) scanExpr(root ast.Node, scope map[string]bool) bool {
+	if root == nil {
+		return false
+	}
 	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if ok && isRapidCheckCall(call.Fun, rapidNames) {
+	ast.Inspect(root, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		if fl, ok := n.(*ast.FuncLit); ok {
+			found = s.scanFuncLit(fl, scope)
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok && isRapidCheckCall(call.Fun, s.rapidNames, scope) {
 			found = true
 			return false
 		}
@@ -661,18 +870,26 @@ func callsRapidCheck(body *ast.BlockStmt, rapidNames map[string]bool) bool {
 	return found
 }
 
-// isRapidCheckCall reports whether fun is <rapid>.Check or <rapid>.MakeCheck
-// (including dot-imported and parenthesized forms such as (rapid.Check)).
-func isRapidCheckCall(fun ast.Expr, rapidNames map[string]bool) bool {
+// scanFuncLit scans a function literal body inside a cloned scope containing
+// its parameter and named-result bindings.
+func (s rapidCallScanner) scanFuncLit(fl *ast.FuncLit, outer map[string]bool) bool {
+	fnScope := maps.Clone(outer)
+	bindFuncType(fl.Type, fnScope)
+	return s.scanBlock(fl.Body.List, fnScope)
+}
+
+// isRapidCheckCall reports whether fun is an unshadowed <rapid>.Check or
+// <rapid>.MakeCheck call (including dot-imported and parenthesized forms).
+func isRapidCheckCall(fun ast.Expr, rapidNames, shadowed map[string]bool) bool {
 	switch expr := ast.Unparen(fun).(type) {
 	case *ast.SelectorExpr:
-		ident, ok := expr.X.(*ast.Ident)
-		if !ok || !rapidNames[ident.Name] {
+		ident, ok := ast.Unparen(expr.X).(*ast.Ident)
+		if !ok || shadowed[ident.Name] || !rapidNames[ident.Name] {
 			return false
 		}
 		return expr.Sel.Name == "Check" || expr.Sel.Name == "MakeCheck"
 	case *ast.Ident:
-		return rapidNames["."] && (expr.Name == "Check" || expr.Name == "MakeCheck")
+		return !shadowed[expr.Name] && rapidNames["."] && (expr.Name == "Check" || expr.Name == "MakeCheck")
 	default:
 		return false
 	}
