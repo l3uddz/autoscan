@@ -112,7 +112,8 @@ func findConfigDirectory(usable func(dir string) bool) string {
 	return bcd
 }
 
-// getBinaryPath returns the absolute directory containing the running binary, falling back to the working directory.
+// getBinaryPath returns the absolute directory derived from os.Args[0],
+// resolving to the working directory when os.Args[0] has no directory or Abs fails.
 func getBinaryPath() string {
 	// get current binary path
 	dir, err := filepath.Abs(filepath.Dir(os.Args[0]))

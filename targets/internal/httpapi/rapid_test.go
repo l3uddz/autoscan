@@ -14,7 +14,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
-// TestRapidHTTPFailureClassification verifies every HTTP status code in 200..599 maps to the expected ResponseError
+// TestRapidHTTPFailureClassification verifies generated HTTP status codes in 200..599 map to the expected ResponseError
 // and ErrTargetUnavailable classification.
 func TestRapidHTTPFailureClassification(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

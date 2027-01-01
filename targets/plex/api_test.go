@@ -14,7 +14,7 @@ import (
 	"github.com/l3uddz/autoscan/targets/internal/media"
 )
 
-// TestScanRefreshesLibraryPath verifies apiClient.Scan sends a GET refresh request with path query and X-Plex-Token.
+// TestScanRefreshesLibraryPath verifies apiClient.Scan sends a refresh request with the path query and X-Plex-Token.
 func TestScanRefreshesLibraryPath(t *testing.T) {
 	var gotPath, gotQuery, gotToken string
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {

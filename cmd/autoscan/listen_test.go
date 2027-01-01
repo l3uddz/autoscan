@@ -28,7 +28,7 @@ func TestListenAddr(t *testing.T) {
 	}
 }
 
-// TestStartServersReturnsListenError verifies startServers closes earlier listeners and returns nil servers on error.
+// TestStartServersReturnsListenError verifies startServers returns an error and nil servers when binding a host fails.
 func TestStartServersReturnsListenError(t *testing.T) {
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
