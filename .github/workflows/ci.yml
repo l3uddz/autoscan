@@ -91,6 +91,13 @@ jobs:
       - name: lint
         run: mise run lint
 
+      # Use the exact base of the PR merge commit, even if master advances.
+      - name: Rapid property diff coverage
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: mise run rapid:diff
+
       - name: Rapid property tests
         if: github.event_name == 'pull_request'
         run: mise run rapid

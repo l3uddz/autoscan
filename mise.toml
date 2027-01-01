@@ -7,6 +7,14 @@ goreleaser = "2.20.2"
 # This revision passes -short to test binaries and limits coverage to changed packages for --diff.
 "go:github.com/go-gremlins/gremlins/cmd/gremlins" = "0.10.1-0.20261228161525-125c21274486"
 
+[tasks.setup]
+description = "Install pinned tools and configure the local pre-push git hook"
+run = [
+  "mise install",
+  "git config core.hooksPath .githooks",
+  "chmod +x .githooks/pre-push",
+]
+
 [tasks.vendor]
 description = "Tidy the Go modules and create vendor/"
 run = ["go mod tidy", "go mod vendor"]
@@ -19,6 +27,10 @@ run = ["go get -u ./...", { task = "vendor" }]
 description = "Run the Go tests with the race detector"
 # GO_PACKAGES adds arguments to go test, for example GO_PACKAGES="-run TestX".
 run = "go test ./... -cover -v -race ${GO_PACKAGES:-}"
+
+[tasks."rapid:diff"]
+description = "Verify Rapid property coverage and escape-hatch annotations for Go lines changed since BASE (default origin/master)"
+run = '.github/scripts/rapid-diff.sh --base "${BASE:-origin/master}"'
 
 [tasks.rapid]
 description = "Run fresh Rapid properties in every package (RAPID_CHECKS defaults to 1000)"
@@ -39,7 +51,7 @@ description = "Format the Go files with the formatters in .golangci.yml"
 run = "golangci-lint fmt"
 
 [tasks.lint]
-description = "Check formatting, run golangci-lint, and check for unreachable code"
+description = "Check formatting, run golangci-lint, audit escape-hatch annotations, and check for unreachable code"
 # fmt --diff fails on a file that needs formatting. The alternate-OS run checks
 # build-tagged files such as triggers/inotify/fileid_other.go (!unix). deadcode
 # exits 0 even when it reports unreachable functions, so fail on any output.
@@ -47,6 +59,7 @@ run = [
   "golangci-lint fmt --diff",
   "golangci-lint run",
   'if [ "$(go env GOOS)" = "windows" ]; then GOOS=linux golangci-lint run; else GOOS=windows golangci-lint run; fi',
+  "go run ./tools/rapiddiff -mode=directives -dir=. -gremlins=.gremlins.yaml",
   'out="$(deadcode ./cmd/autoscan)" && if [ -n "$out" ]; then printf "%s\n" "$out" >&2; exit 1; fi',
 ]
 

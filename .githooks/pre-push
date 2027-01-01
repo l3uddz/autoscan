@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Enforce Rapid property coverage and escape-hatch annotation rules on changed
+# Go code before push. Enable with: mise run setup (git config core.hooksPath .githooks).
+set -euo pipefail
+
+# Read push ref specs from stdin; skip tag pushes and branch deletions.
+zero_oid="0000000000000000000000000000000000000000"
+has_branch_push=0
+while read -r local_ref local_oid _ _; do
+  case "${local_ref:-}" in
+    refs/heads/*)
+      if [[ "${local_oid:-}" != "$zero_oid" ]]; then
+        has_branch_push=1
+      fi
+      ;;
+  esac
+done
+if (( has_branch_push == 0 )); then
+  exit 0
+fi
+
+base="${BASE:-}"
+if [[ -z "$base" ]]; then
+  if git rev-parse --verify --quiet origin/master >/dev/null 2>&1; then
+    base="origin/master"
+  elif git rev-parse --verify --quiet master >/dev/null 2>&1; then
+    base="master"
+  else
+    exit 0
+  fi
+fi
+
+merge_base="$(GIT_CONFIG_GLOBAL=/dev/null git merge-base "$base" HEAD 2>/dev/null || true)"
+[[ -n "$merge_base" ]] || exit 0
+
+changed="$(GIT_CONFIG_GLOBAL=/dev/null git -c core.quotepath=false diff --no-ext-diff --name-only "$merge_base" -- '*.go')"
+untracked="$(GIT_CONFIG_GLOBAL=/dev/null git -c core.quotepath=false ls-files --others --exclude-standard -- '*.go')"
+if [[ -z "$changed" && -z "$untracked" ]]; then
+  exit 0
+fi
+
+if command -v mise >/dev/null 2>&1; then
+  exec env BASE="$base" mise run rapid:diff
+fi
+exec .github/scripts/rapid-diff.sh --base "$base"
