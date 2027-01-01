@@ -9,6 +9,8 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// TestRequestsUseAuthorizationHeader verifies direct Jellyfin requests send MediaBrowser Token in Authorization and omit
+// the legacy X-Emby-Token header.
 func TestRequestsUseAuthorizationHeader(t *testing.T) {
 	const token = "0123456789abcdef"
 
@@ -36,6 +38,8 @@ func TestRequestsUseAuthorizationHeader(t *testing.T) {
 	}
 }
 
+// TestRequestsBehindBasicAuthProxyUseApiKeyQuery verifies URLs with proxy userinfo use Basic Auth and send the Jellyfin
+// token in the ApiKey query parameter.
 func TestRequestsBehindBasicAuthProxyUseApiKeyQuery(t *testing.T) {
 	const token = "0123456789abcdef"
 
@@ -65,6 +69,7 @@ func TestRequestsBehindBasicAuthProxyUseApiKeyQuery(t *testing.T) {
 	}
 }
 
+// TestConnectionErrorDoesNotLeakToken verifies connection errors omit both the Jellyfin token and proxy password.
 func TestConnectionErrorDoesNotLeakToken(t *testing.T) {
 	const token = "0123456789abcdef"
 

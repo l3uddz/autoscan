@@ -8,6 +8,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestGetPathObject verifies longest-prefix matching, boundary checks, and tie-breaking for watched paths.
 func TestGetPathObject(t *testing.T) {
 	type Test struct {
 		Name     string
@@ -124,6 +125,7 @@ func TestGetPathObject(t *testing.T) {
 	}
 }
 
+// TestNewRejectsEmptyPath verifies New returns errEmptyPath when any configured path entry is empty.
 func TestNewRejectsEmptyPath(t *testing.T) {
 	c := Config{Paths: []PathConfig{{Path: "/mnt/tv"}, {}}}
 	if _, err := New(c, func(context.Context, ...autoscan.Scan) error { return nil }); !errors.Is(err, errEmptyPath) {
@@ -131,6 +133,7 @@ func TestNewRejectsEmptyPath(t *testing.T) {
 	}
 }
 
+// TestNewDoesNotMutatePathRuleSlices verifies combining path and trigger rules does not overwrite caller slice capacity.
 func TestNewDoesNotMutatePathRuleSlices(t *testing.T) {
 	pathRewrites := make([]autoscan.Rewrite, 1, 2)
 	pathRewrites[0] = autoscan.Rewrite{From: "^/a/", To: "/b/"}

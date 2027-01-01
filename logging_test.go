@@ -6,6 +6,7 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// TestParseVerbosity verifies empty, unknown, and valid verbosity strings map to the expected zerolog levels.
 func TestParseVerbosity(t *testing.T) {
 	for _, tc := range []struct {
 		input string

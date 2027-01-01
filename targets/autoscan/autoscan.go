@@ -12,6 +12,7 @@ import (
 	"github.com/l3uddz/autoscan/targets/internal/httpapi"
 )
 
+// Config configures an autoscan forwarding target's URL, optional credentials, rewrite rules, and verbosity.
 type Config struct {
 	URL       string             `yaml:"url"`
 	User      string             `yaml:"username"`
@@ -31,12 +32,14 @@ func (c Config) Validate() error {
 	return errors.Join(httpapi.CheckBaseURL(c.URL), rewriteErr)
 }
 
+// target forwards rewritten scan paths to another autoscan instance via apiClient.
 type target struct {
 	log     zerolog.Logger
 	rewrite autoscan.Rewriter
 	api     apiClient
 }
 
+// New validates c and returns an autoscan.Target that forwards scans to another autoscan instance.
 func New(_ context.Context, c Config) (autoscan.Target, error) {
 	l := autoscan.GetLogger(c.Verbosity).With().
 		Str("target", "autoscan").
@@ -59,6 +62,7 @@ func New(_ context.Context, c Config) (autoscan.Target, error) {
 	}, nil
 }
 
+// Scan rewrites scan.Folder and forwards it to the remote autoscan instance.
 func (t target) Scan(ctx context.Context, scan autoscan.Scan) error {
 	scanFolder := t.rewrite(scan.Folder)
 
@@ -77,6 +81,7 @@ func (t target) Scan(ctx context.Context, scan autoscan.Scan) error {
 	return nil
 }
 
+// Available checks whether the remote autoscan instance is reachable.
 func (t target) Available(ctx context.Context) error {
 	return t.api.Available(ctx)
 }

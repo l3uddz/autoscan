@@ -16,9 +16,12 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// album is the embedded Lidarr Download webhook JSON template used by Rapid tests.
+//
 //go:embed testdata/album.json.tmpl
 var album string
 
+// TestRapidDownloadGroupsTracksAfterRewrite verifies Lidarr deduplicates rewritten album disc folders in first-seen order.
 func TestRapidDownloadGroupsTracksAfterRewrite(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		discs := rapid.SliceOfN(rapid.IntRange(1, 4), 1, 15).Draw(t, "discs")

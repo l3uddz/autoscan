@@ -15,6 +15,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestQueueRetriesFailedScan verifies a failed callback retries after queueRetryMin and stops once accepted.
 func TestQueueRetriesFailedScan(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		folder := filepath.FromSlash("/mnt/media/show")
@@ -63,6 +64,7 @@ func TestQueueRetriesFailedScan(t *testing.T) {
 	})
 }
 
+// TestQueueCapsRetryDelay verifies failed scans double retry delays up to queueRetryMax and ignore shortening events.
 func TestQueueCapsRetryDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var attempts atomic.Int32
@@ -95,6 +97,7 @@ func TestQueueCapsRetryDelay(t *testing.T) {
 	})
 }
 
+// TestQueueSendsOneScanAfterDelay verifies repeated events reset queueDelay and emit one cleaned scan after it elapses.
 func TestQueueSendsOneScanAfterDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		scans := make(chan autoscan.Scan, 4)
@@ -139,6 +142,7 @@ func TestQueueSendsOneScanAfterDelay(t *testing.T) {
 	})
 }
 
+// TestQueueFlushesPendingScansOnStop verifies stop flushes queued scans before queueDelay expires.
 func TestQueueFlushesPendingScansOnStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var flushed []autoscan.Scan
@@ -158,6 +162,7 @@ func TestQueueFlushesPendingScansOnStop(t *testing.T) {
 	})
 }
 
+// TestQueueFlushesPendingScansOnCancel verifies context cancellation triggers an immediate flush of pending scans.
 func TestQueueFlushesPendingScansOnCancel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -179,6 +184,7 @@ func TestQueueFlushesPendingScansOnCancel(t *testing.T) {
 	})
 }
 
+// TestQueueFlushRetriesTransientErrorOnStop verifies shutdown flush retries transient callback failures until accepted.
 func TestQueueFlushRetriesTransientErrorOnStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var attempts int
@@ -212,6 +218,7 @@ func TestQueueFlushRetriesTransientErrorOnStop(t *testing.T) {
 	})
 }
 
+// TestQueueFlushStopsRetryingAfterBudget verifies shutdown flush stops retrying once flushRetryTimeout expires.
 func TestQueueFlushStopsRetryingAfterBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var start time.Time
@@ -240,6 +247,7 @@ func TestQueueFlushStopsRetryingAfterBudget(t *testing.T) {
 	})
 }
 
+// TestQueueFlushCancelsSlowCallbackAtBudget verifies a hanging flush callback is canceled at flushRetryTimeout.
 func TestQueueFlushCancelsSlowCallbackAtBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var attempts int
@@ -269,6 +277,8 @@ func TestQueueFlushCancelsSlowCallbackAtBudget(t *testing.T) {
 	})
 }
 
+// TestQueueProcessStopsOnCancelAndFlushesRemaining verifies cancellation during process stops normal dispatch and flushes
+// remaining pending scans.
 func TestQueueProcessStopsOnCancelAndFlushesRemaining(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

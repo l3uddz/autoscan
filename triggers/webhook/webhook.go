@@ -71,6 +71,8 @@ func New(c Config, parse Parser, callback autoscan.ProcessorFunc) (http.Handler,
 	}, nil
 }
 
+// handler implements http.Handler for webhook triggers by parsing requests, rewriting and deduplicating folders, and
+// invoking callback.
 type handler struct {
 	priority int
 	rewrite  autoscan.Rewriter
@@ -80,6 +82,7 @@ type handler struct {
 	callback autoscan.ProcessorFunc
 }
 
+// ServeHTTP parses the incoming webhook request, validates rewritten folders, and dispatches scans to callback.
 func (h handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	reqCtx := r.Context()
 	r = h.withLogLevel(r)

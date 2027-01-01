@@ -14,6 +14,8 @@ import (
 	"github.com/l3uddz/autoscan/targets/internal/media"
 )
 
+// TestRapidRefreshesEverySectionOnce verifies apiClient.Scan refreshes each unique section ID exactly once while
+// preserving special characters in the path query parameter.
 func TestRapidRefreshesEverySectionOnce(t *testing.T) {
 	var mu sync.Mutex
 	var got []string

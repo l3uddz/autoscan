@@ -22,6 +22,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// Config configures an inotify trigger's priority, logging, default rules, and watched paths.
 type Config struct {
 	Priority  int                `yaml:"priority"`
 	Verbosity string             `yaml:"verbosity"`
@@ -43,6 +44,7 @@ type PathConfig struct {
 // errEmptyPath means that a path entry has no path.
 var errEmptyPath = errors.New("inotify path is empty")
 
+// Minimum and maximum backoff delays for re-establishing failed directory watches.
 const (
 	// watchRetryMin and watchRetryMax limit the delay before autoscan tries
 	// again to watch a path that failed. The delay doubles after each failure.
@@ -64,6 +66,7 @@ type Trigger struct {
 	walkDir func(string, fs.WalkDirFunc) error
 }
 
+// path holds a configured watch root with its compiled rewriter, filter, and watch-loss tracking state.
 type path struct {
 	Path     string
 	Rewriter autoscan.Rewriter
@@ -169,6 +172,7 @@ func (t *Trigger) Run(ctx context.Context) {
 	watchWG.Wait()
 }
 
+// drainErrors reads and logs asynchronous watcher errors until the watcher closes.
 func (t *Trigger) drainErrors() {
 	for err := range t.watcher.Errors {
 		t.log.Error().
@@ -273,6 +277,7 @@ func (t *Trigger) watchTree(ctx context.Context, root string) (bool, error) {
 	return hasFile, err
 }
 
+// visitDirEntry processes one WalkDir entry under root, watching directories and reporting whether a file was seen.
 func (t *Trigger) visitDirEntry(ctx context.Context, root, path string, d fs.DirEntry, err error) (bool, error) {
 	if ctx.Err() != nil {
 		return false, ctx.Err()
@@ -365,6 +370,7 @@ func isWithin(name, root string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// worker reads fsnotify events and dispatches them until ctx cancels or the Events channel closes.
 func (t *Trigger) worker(ctx context.Context, startWatch func(*path)) {
 	// process events
 	for {
@@ -380,6 +386,7 @@ func (t *Trigger) worker(ctx context.Context, startWatch func(*path)) {
 	}
 }
 
+// handleEvent handles lost-root recovery for event and forwards any resulting scan path to the debounce queue.
 func (t *Trigger) handleEvent(ctx context.Context, event fsnotify.Event, startWatch func(*path)) bool {
 	t.rewatchLostRoot(event, startWatch)
 	name, ok := t.scanPath(ctx, event)
@@ -477,6 +484,7 @@ func (t *Trigger) scanPath(ctx context.Context, event fsnotify.Event) (string, b
 	return rewritten, true
 }
 
+// handleCreate stats a newly created path, recursively watches new directories, and reports whether a scan is needed.
 func (t *Trigger) handleCreate(ctx context.Context, name string) (isDir bool, isFile bool, ok bool) {
 	fi, err := os.Stat(name)
 	if err != nil {

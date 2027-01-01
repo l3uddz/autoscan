@@ -12,6 +12,7 @@ import (
 // the separators of the input, so that rewrite rules match each folder in
 // the same form as the other paths of the event.
 
+// Regular expressions matching Windows drive-letter and device-path prefixes.
 var (
 	drivePrefix  = regexp.MustCompile(`^[A-Za-z]:`)
 	deviceMarker = regexp.MustCompile(`^[?.][\\/]`)
@@ -63,6 +64,7 @@ func isDevicePrefix(p string) bool {
 	return deviceMarker.MatchString(p[2:])
 }
 
+// isDeviceVolumeRoot reports whether file[:sep+1] is a Windows device volume root such as \\?\C:\ (excluding UNC).
 func isDeviceVolumeRoot(file string, sep int) bool {
 	if !isDevicePrefix(file) {
 		return false
@@ -72,6 +74,7 @@ func isDeviceVolumeRoot(file string, sep int) bool {
 	return volume != "" && !strings.ContainsAny(volume, `/\`) && !strings.EqualFold(volume, "UNC")
 }
 
+// cleanDevicePath cleans the suffix beneath a \\?\ or \\.\ device volume or \\?\UNC share root.
 func cleanDevicePath(dir string) string {
 	sep := strings.IndexAny(dir[4:], `/\`)
 	if sep <= 0 {
@@ -84,6 +87,7 @@ func cleanDevicePath(dir string) string {
 	return cleanRootedSuffix(dir[:volEnd], dir[volEnd:])
 }
 
+// cleanSharePath cleans the suffix beneath a UNC server/share root starting at start without escaping the share root.
 func cleanSharePath(dir string, start int) string {
 	rest := dir[start:]
 	serverEnd := strings.IndexAny(rest, `/\`)
@@ -105,6 +109,7 @@ func cleanSharePath(dir string, start int) string {
 	return root + cleaned
 }
 
+// cleanRootedSuffix cleans a rooted path suffix using Unix or Windows separators matching suffix[0] and prepends prefix.
 func cleanRootedSuffix(prefix, suffix string) string {
 	cleaned := path.Clean(strings.ReplaceAll(suffix, `\`, "/"))
 	if suffix[0] == '\\' {

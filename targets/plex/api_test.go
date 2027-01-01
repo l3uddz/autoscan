@@ -14,6 +14,7 @@ import (
 	"github.com/l3uddz/autoscan/targets/internal/media"
 )
 
+// TestScanRefreshesLibraryPath verifies apiClient.Scan sends a GET refresh request with path query and X-Plex-Token.
 func TestScanRefreshesLibraryPath(t *testing.T) {
 	var gotPath, gotQuery, gotToken string
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -36,6 +37,7 @@ func TestScanRefreshesLibraryPath(t *testing.T) {
 	}
 }
 
+// TestNewReadsVersionAndLibraries verifies New loads Plex sections and Scan refreshes every matching section.
 func TestNewReadsVersionAndLibraries(t *testing.T) {
 	var refreshed []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +65,7 @@ func TestNewReadsVersionAndLibraries(t *testing.T) {
 	}
 }
 
+// TestScanReportsFolderInNoLibrary verifies Scan returns ErrNoLibrary and sends no refresh for an unmatched folder.
 func TestScanReportsFolderInNoLibrary(t *testing.T) {
 	var refreshed bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -90,6 +93,8 @@ func TestScanReportsFolderInNoLibrary(t *testing.T) {
 	}
 }
 
+// TestScanDeduplicatesNestedLocationsInSameLibrary verifies Scan refreshes a Plex section only once when nested
+// locations in the same section match.
 func TestScanDeduplicatesNestedLocationsInSameLibrary(t *testing.T) {
 	var mu sync.Mutex
 	var refreshed []string

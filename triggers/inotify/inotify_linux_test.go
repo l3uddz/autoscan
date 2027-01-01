@@ -76,6 +76,7 @@ func receiveScans(t *testing.T, d *Trigger) []string {
 	}
 }
 
+// mkdirAll creates path and its parent directories or fails t.
 func mkdirAll(t *testing.T, path string) {
 	t.Helper()
 
@@ -84,6 +85,7 @@ func mkdirAll(t *testing.T, path string) {
 	}
 }
 
+// writeFile creates an empty file at path or fails t.
 func writeFile(t *testing.T, path string) {
 	t.Helper()
 
@@ -92,6 +94,7 @@ func writeFile(t *testing.T, path string) {
 	}
 }
 
+// rename moves the path from onto to, failing t on error.
 func rename(t *testing.T, from, to string) {
 	t.Helper()
 
@@ -100,6 +103,7 @@ func rename(t *testing.T, from, to string) {
 	}
 }
 
+// assertWatched reports an error on t if any path in paths is missing from d.watcher's watch list.
 func assertWatched(t *testing.T, d *Trigger, paths ...string) {
 	t.Helper()
 
@@ -111,6 +115,8 @@ func assertWatched(t *testing.T, d *Trigger, paths ...string) {
 	}
 }
 
+// TestScanPathMovedDirectoryWithFiles verifies moving a populated directory whose name contains a dot scans and watches
+// the moved directory itself rather than its parent.
 func TestScanPathMovedDirectoryWithFiles(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	d := newWatchingDaemon(t, root)
@@ -131,6 +137,8 @@ func TestScanPathMovedDirectoryWithFiles(t *testing.T) {
 	assertWatched(t, d, dst, filepath.Join(dst, "Season 1"))
 }
 
+// TestScanPathEmptyNewDirectory verifies moving an empty directory tree installs watches without emitting a scan until a
+// file is created inside it.
 func TestScanPathEmptyNewDirectory(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	d := newWatchingDaemon(t, root)
@@ -157,6 +165,7 @@ func TestScanPathEmptyNewDirectory(t *testing.T) {
 	}
 }
 
+// newTestTrigger builds a Trigger with a live fsnotify.Watcher configured for roots.
 func newTestTrigger(t *testing.T, roots ...string) *Trigger {
 	t.Helper()
 
@@ -173,6 +182,7 @@ func newTestTrigger(t *testing.T, roots ...string) *Trigger {
 	return trigger
 }
 
+// TestWatchTreeSkipsUnreadableSubdirectory verifies watchTree skips unreadable subdirectories while watching accessible siblings.
 func TestWatchTreeSkipsUnreadableSubdirectory(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read a directory without permissions")
@@ -199,6 +209,7 @@ func TestWatchTreeSkipsUnreadableSubdirectory(t *testing.T) {
 	}
 }
 
+// TestWatchTreeFailsForMissingRoot verifies watchTree returns fs.ErrNotExist when the watched root does not exist.
 func TestWatchTreeFailsForMissingRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "missing")
 	trigger := newTestTrigger(t, root)
@@ -208,6 +219,7 @@ func TestWatchTreeFailsForMissingRoot(t *testing.T) {
 	}
 }
 
+// TestStatusCountsWatchedPaths verifies Status reports total configured paths alongside the currently watched count.
 func TestStatusCountsWatchedPaths(t *testing.T) {
 	watched := t.TempDir()
 	trigger := newTestTrigger(t, watched, filepath.Join(t.TempDir(), "missing"))
@@ -219,6 +231,7 @@ func TestStatusCountsWatchedPaths(t *testing.T) {
 	}
 }
 
+// TestWatchTreeFailsForFileRoot verifies watchTree returns an error when the configured root is a regular file.
 func TestWatchTreeFailsForFileRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "file")
 	writeFile(t, root)
@@ -229,6 +242,7 @@ func TestWatchTreeFailsForFileRoot(t *testing.T) {
 	}
 }
 
+// TestRemovedRootIsWatchedAgain verifies removing and recreating a watched root clears Watching and re-establishes the watch.
 func TestRemovedRootIsWatchedAgain(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "media")
 	mkdirAll(t, root)
@@ -254,6 +268,7 @@ func TestRemovedRootIsWatchedAgain(t *testing.T) {
 	assertWatched(t, trigger, root)
 }
 
+// waitFor polls done every 10ms until it returns true or timeout elapses, failing t with what on expiry.
 func waitFor(t *testing.T, timeout time.Duration, what string, done func() bool) {
 	t.Helper()
 
@@ -266,6 +281,7 @@ func waitFor(t *testing.T, timeout time.Duration, what string, done func() bool)
 	}
 }
 
+// TestRenamedRootReleasesSubdirectoryWatches verifies renaming a root removes both the root and descendant watches.
 func TestRenamedRootReleasesSubdirectoryWatches(t *testing.T) {
 	parent := t.TempDir()
 	root, nested := filepath.Join(parent, "media"), filepath.Join(parent, "media", "tv")
@@ -291,6 +307,8 @@ func TestRenamedRootReleasesSubdirectoryWatches(t *testing.T) {
 	}
 }
 
+// TestRenamedAncestorLosesNestedRoot verifies moving an intermediate ancestor drops the nested root watch while keeping
+// the outer root watched.
 func TestRenamedAncestorLosesNestedRoot(t *testing.T) {
 	parent := t.TempDir()
 	media := filepath.Join(parent, "media")
@@ -321,6 +339,8 @@ func TestRenamedAncestorLosesNestedRoot(t *testing.T) {
 	}
 }
 
+// TestRenamedSubdirectoryKeepsWatchingNewPath verifies renaming a subdirectory inside a watched root updates watches so
+// new files under the new name trigger scans.
 func TestRenamedSubdirectoryKeepsWatchingNewPath(t *testing.T) {
 	root := t.TempDir()
 	show := filepath.Join(root, "Show")
@@ -340,6 +360,8 @@ func TestRenamedSubdirectoryKeepsWatchingNewPath(t *testing.T) {
 	}
 }
 
+// TestSubdirectoryMovedOutsideRootReleasesWatches verifies moving a subdirectory out of a watched root removes its
+// watches from fsnotify.
 func TestSubdirectoryMovedOutsideRootReleasesWatches(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	show := filepath.Join(root, "Show")
@@ -356,6 +378,7 @@ func TestSubdirectoryMovedOutsideRootReleasesWatches(t *testing.T) {
 	}
 }
 
+// TestScanPathCreatedFileWithoutExtensionScansParent verifies creating an extensionless regular file emits its parent folder.
 func TestScanPathCreatedFileWithoutExtensionScansParent(t *testing.T) {
 	root := t.TempDir()
 	show := filepath.Join(root, "Show")
@@ -370,6 +393,7 @@ func TestScanPathCreatedFileWithoutExtensionScansParent(t *testing.T) {
 	}
 }
 
+// TestTriggerRunStopsOnCancel verifies Trigger.Run exits cleanly on context cancellation even while a missing path retries.
 func TestTriggerRunStopsOnCancel(t *testing.T) {
 	watched := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "missing")
@@ -404,6 +428,7 @@ func TestTriggerRunStopsOnCancel(t *testing.T) {
 	}
 }
 
+// TestDrainErrorsDoesNotBlockOnErrorSend verifies drainErrors consumes watcher.Errors without blocking and exits on Close.
 func TestDrainErrorsDoesNotBlockOnErrorSend(t *testing.T) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -435,6 +460,8 @@ func TestDrainErrorsDoesNotBlockOnErrorSend(t *testing.T) {
 	}
 }
 
+// TestRemoveWatchedBelowSkipsUntrackedFilesAndCleansDescendants verifies removeWatchedBelow ignores untracked files and
+// removes descendants under both watched and unwatched ancestors.
 func TestRemoveWatchedBelowSkipsUntrackedFilesAndCleansDescendants(t *testing.T) {
 	root := t.TempDir()
 	show := filepath.Join(root, "Show")
@@ -477,6 +504,8 @@ func TestRemoveWatchedBelowSkipsUntrackedFilesAndCleansDescendants(t *testing.T)
 	}
 }
 
+// TestTriggerRunFlushesPendingScansWhenCreateWalkStalls verifies shutdown flushes already-queued scans even while a
+// directory walk in handleCreate is blocked.
 func TestTriggerRunFlushesPendingScansWhenCreateWalkStalls(t *testing.T) {
 	root := t.TempDir()
 	show := filepath.Join(root, "Show")
@@ -552,6 +581,8 @@ func TestTriggerRunFlushesPendingScansWhenCreateWalkStalls(t *testing.T) {
 	}
 }
 
+// TestConcurrentWatchDirAndRenameLeavesNoStaleWatches verifies racing watchDir against parent renames leaves no stale
+// watches in fsnotify or watchIndex.
 func TestConcurrentWatchDirAndRenameLeavesNoStaleWatches(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	d := newWatchingDaemon(t, root)
@@ -624,6 +655,8 @@ func TestConcurrentWatchDirAndRenameLeavesNoStaleWatches(t *testing.T) {
 	}
 }
 
+// TestDestinationWatchedBeforeSourceCleanupStaysWatched verifies watching a moved tree before source rename cleanup
+// evicts the stale inode watch and keeps the destination watched.
 func TestDestinationWatchedBeforeSourceCleanupStaysWatched(t *testing.T) {
 	srcRoot, dstRoot := t.TempDir(), t.TempDir()
 	srcShow := filepath.Join(srcRoot, "Show")
@@ -690,6 +723,7 @@ func TestDestinationWatchedBeforeSourceCleanupStaysWatched(t *testing.T) {
 	}
 }
 
+// TestTriggerRunFlushesPendingScansOnCancel verifies cancelling Trigger.Run flushes debounced scans to the processor.
 func TestTriggerRunFlushesPendingScansOnCancel(t *testing.T) {
 	root := t.TempDir()
 	show := filepath.Join(root, "Show")
@@ -757,6 +791,7 @@ func TestTriggerRunFlushesPendingScansOnCancel(t *testing.T) {
 	}
 }
 
+// TestRemovedFileScansItsParent verifies a Remove event for a filename with an extension emits its parent directory.
 func TestRemovedFileScansItsParent(t *testing.T) {
 	root := t.TempDir()
 	d := newWatchingDaemon(t, root)
@@ -766,6 +801,8 @@ func TestRemovedFileScansItsParent(t *testing.T) {
 	}
 }
 
+// TestCreateReportsWalkFailureUnlessStopping verifies handleCreate logs walk errors normally but suppresses them after
+// context cancellation.
 func TestCreateReportsWalkFailureUnlessStopping(t *testing.T) {
 	root := t.TempDir()
 	d := newTestTrigger(t, root)
@@ -786,6 +823,8 @@ func TestCreateReportsWalkFailureUnlessStopping(t *testing.T) {
 	}
 }
 
+// TestWatchIndexKeepsTheOriginalOwnerOfAnAlias verifies watching and removing a symlink alias preserves the original
+// directory's fileID ownership.
 func TestWatchIndexKeepsTheOriginalOwnerOfAnAlias(t *testing.T) {
 	root := t.TempDir()
 	alias := filepath.Join(t.TempDir(), "alias")
@@ -809,6 +848,8 @@ func TestWatchIndexKeepsTheOriginalOwnerOfAnAlias(t *testing.T) {
 	}
 }
 
+// TestWatchIndexEvictsOnlyReplacedDirectories verifies evictStaleLocked keeps a watch when the path's fileID matches and
+// evicts it when replaced by another directory.
 func TestWatchIndexEvictsOnlyReplacedDirectories(t *testing.T) {
 	root := t.TempDir()
 	d := newWatchingDaemon(t, root)

@@ -11,6 +11,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestScanSendsOneUpdateForFolderInTwoLibraries verifies Jellyfin sends a single Library/Media/Updated notification even
+// when two virtual folders share the same path.
 func TestScanSendsOneUpdateForFolderInTwoLibraries(t *testing.T) {
 	var mu sync.Mutex
 	var updates []map[string]string

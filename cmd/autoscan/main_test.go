@@ -16,6 +16,7 @@ import (
 	"github.com/l3uddz/autoscan/processor"
 )
 
+// captureLogs redirects the global zerolog logger into a synchronized buffer for the duration of t.
 func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var logs bytes.Buffer
@@ -25,6 +26,7 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 	return &logs
 }
 
+// TestLoggerVerbosity verifies verbosity counts 0, 1, and 2 select info, debug, and trace levels respectively.
 func TestLoggerVerbosity(t *testing.T) {
 	for count, level := range []zerolog.Level{zerolog.InfoLevel, zerolog.DebugLevel, zerolog.TraceLevel} {
 		logger := newLogger(filepath.Join(t.TempDir(), "activity.log"), count)
@@ -34,6 +36,8 @@ func TestLoggerVerbosity(t *testing.T) {
 	}
 }
 
+// TestRunReportsListenFailureAfterSetup verifies run logs unauthenticated-webhook warnings, closes the datastore
+// cleanly, and returns the listen error on invalid host configuration.
 func TestRunReportsListenFailureAfterSetup(t *testing.T) {
 	logs := captureLogs(t)
 	previous := cli
@@ -48,6 +52,8 @@ func TestRunReportsListenFailureAfterSetup(t *testing.T) {
 	}
 }
 
+// TestServeWithoutTargetsReportsTriggersOnly verifies serveAndWait logs the no-targets warning instead of claiming
+// the processor started when targetCount is zero.
 func TestServeWithoutTargetsReportsTriggersOnly(t *testing.T) {
 	logs := captureLogs(t)
 	proc, _ := newRouterTestProcessor(t, processor.Config{})
@@ -70,6 +76,8 @@ func TestServeWithoutTargetsReportsTriggersOnly(t *testing.T) {
 	}
 }
 
+// TestInvalidConfigExitsBeforeCreatingDatabase verifies main exits 1 on invalid config without creating the SQLite
+// database file.
 func TestInvalidConfigExitsBeforeCreatingDatabase(t *testing.T) {
 	home := t.TempDir()
 	db := filepath.Join(home, "autoscan.db")

@@ -14,6 +14,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestRapidHTTPFailureClassification verifies every HTTP status code in 200..599 maps to the expected ResponseError
+// and ErrTargetUnavailable classification.
 func TestRapidHTTPFailureClassification(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		code, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
@@ -41,6 +43,7 @@ func TestRapidHTTPFailureClassification(t *testing.T) {
 	})
 }
 
+// TestRapidRedactCredentials verifies RedactText masks plain, encoded, contained, and overlapping token/password pairs.
 func TestRapidRedactCredentials(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		suffix := rapid.StringMatching(`[a-z0-9+.%& /é]{1,8}`).Draw(t, "token suffix")

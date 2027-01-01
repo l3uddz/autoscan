@@ -13,6 +13,7 @@ import (
 	"github.com/l3uddz/autoscan/triggers/webhook"
 )
 
+// Config configures the manual HTTP trigger's rewrite rules, scan priority, and log verbosity.
 type Config struct {
 	Rewrite   []autoscan.Rewrite `yaml:"rewrite"`
 	Priority  int                `yaml:"priority"`
@@ -20,6 +21,8 @@ type Config struct {
 }
 
 var (
+	// template embeds the self-contained HTML form served on GET /triggers/manual.
+	//
 	//go:embed "template.html"
 	template []byte
 )
@@ -50,11 +53,13 @@ func New(c Config, callback autoscan.ProcessorFunc) (http.Handler, error) {
 	}), nil
 }
 
+// Sentinel errors returned when a manual trigger request omits dir parameters or supplies an empty dir.
 var (
 	errNoDirectory    = errors.New("manual webhook should receive at least one directory")
 	errEmptyDirectory = errors.New("manual webhook received an empty directory")
 )
 
+// parse extracts and cleans all dir query parameters from a manual trigger HTTP request.
 func parse(r *http.Request) (webhook.Event, error) {
 	directories := r.URL.Query()["dir"]
 	if len(directories) == 0 {

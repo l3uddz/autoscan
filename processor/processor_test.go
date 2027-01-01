@@ -10,6 +10,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// fakeTarget is an in-memory autoscan.Target that records delivered scans and optionally invokes onScan.
 type fakeTarget struct {
 	err    error
 	onScan func(autoscan.Scan) error
@@ -18,6 +19,7 @@ type fakeTarget struct {
 	scans []autoscan.Scan
 }
 
+// Scan records scan and delegates to onScan when set or returns err otherwise.
 func (f *fakeTarget) Scan(_ context.Context, scan autoscan.Scan) error {
 	f.mu.Lock()
 	f.scans = append(f.scans, scan)
@@ -28,10 +30,13 @@ func (f *fakeTarget) Scan(_ context.Context, scan autoscan.Scan) error {
 	return f.err
 }
 
+// Available returns the configured error err.
 func (f *fakeTarget) Available(context.Context) error {
 	return f.err
 }
 
+// TestProcessKeepsScanEnqueuedDuringDispatch verifies a follow-up scan arriving during dispatch stays queued and
+// respects minimum-age when its timestamp advances.
 func TestProcessKeepsScanEnqueuedDuringDispatch(t *testing.T) {
 	const minimumAge = 10 * time.Minute
 	for _, tc := range []struct {

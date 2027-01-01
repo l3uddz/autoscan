@@ -11,6 +11,7 @@ import (
 	"modernc.org/sqlite"
 )
 
+// Migrator tracks and executes versioned SQL migrations for a SQLite database.
 type Migrator struct {
 	db  *sql.DB
 	dir string
@@ -18,6 +19,7 @@ type Migrator struct {
 
 /* Credits to https://github.com/Boostport/migration */
 
+// New returns a Migrator backed by the SQLite database db and ensures the schema_migration table exists.
 func New(db *sql.DB, dir string) (*Migrator, error) {
 	m := &Migrator{
 		db:  db,

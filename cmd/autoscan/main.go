@@ -41,6 +41,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// config holds the decoded top-level YAML configuration for autoscan.
 type config struct {
 	// General configuration
 	Host       []string     `yaml:"host"`
@@ -92,6 +93,7 @@ const (
 // SIGTERM by default. A delivery that does not finish stays queued.
 const shutdownTimeout = 8 * time.Second
 
+// Build metadata injected via linker flags and parsed CLI flag values.
 var (
 	// release variables
 	Version   string
@@ -113,6 +115,7 @@ var (
 	}
 )
 
+// main parses CLI flags, runs healthcheck mode if requested, and starts the autoscan service.
 func main() {
 	version := fmt.Sprintf("%s (%s@%s)", Version, GitCommit, Timestamp)
 
@@ -219,6 +222,7 @@ func run(version string) error {
 	})
 }
 
+// runtimeApp bundles the initialized config, processor, watchers, router, and target count needed to run the server.
 type runtimeApp struct {
 	config      config
 	proc        *processor.Processor
@@ -227,6 +231,7 @@ type runtimeApp struct {
 	targetCount int
 }
 
+// serveAndWait starts HTTP servers and background workers, waits for a stop signal or server error, and shuts down cleanly.
 func serveAndWait(ctx context.Context, version string, app runtimeApp) error {
 	// Catch stop signals only after startup. Before this point, a stop
 	// signal ends autoscan at once, for example while it waits for config.
@@ -264,6 +269,7 @@ func serveAndWait(ctx context.Context, version string, app runtimeApp) error {
 	return serverErr
 }
 
+// buildTargets validates and constructs processor targets for every configured target backend.
 func buildTargets(c config) ([]processor.Target, error) {
 	autoscanTargets, autoscanErr := newTargets("autoscan", c.Targets.Autoscan, ast.New)
 	plexTargets, plexErr := newTargets("plex", c.Targets.Plex, plex.New)

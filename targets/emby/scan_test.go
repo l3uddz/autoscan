@@ -11,6 +11,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestScanSendsOneUpdateForFolderInTwoLibraries verifies Emby sends a single Library/Media/Updated notification even
+// when two libraries share the same folder path.
 func TestScanSendsOneUpdateForFolderInTwoLibraries(t *testing.T) {
 	var mu sync.Mutex
 	var updates []map[string]string

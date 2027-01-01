@@ -17,6 +17,7 @@ import (
 // to its last attempt: the retry delays 15s, 30s, 60s, and 120s.
 const retriesUntilSetAside = 225 * time.Second
 
+// addScans enqueues one scan per folder with descending priorities and timestamps one minute in the past.
 func addScans(t *testing.T, proc *Processor, folders ...string) {
 	t.Helper()
 	for i, folder := range folders {
@@ -27,6 +28,8 @@ func addScans(t *testing.T, proc *Processor, folders ...string) {
 	}
 }
 
+// TestRejectedScanIsSetAside verifies a scan rejected maxScanAttempts times in a row is set aside without blocking
+// later scans or incrementing processed count.
 func TestRejectedScanIsSetAside(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		target := &fakeTarget{onScan: func(scan autoscan.Scan) error {
@@ -56,6 +59,7 @@ func TestRejectedScanIsSetAside(t *testing.T) {
 	})
 }
 
+// TestFolderInNoLibraryIsSkipped verifies ErrNoLibrary skips the folder without resetting the client connection.
 func TestFolderInNoLibraryIsSkipped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var opens atomic.Int32
@@ -85,6 +89,8 @@ func TestFolderInNoLibraryIsSkipped(t *testing.T) {
 	})
 }
 
+// TestSkippedScanCountsAsProcessedInEitherOrder verifies a scan skipped by one target and delivered to another counts
+// as processed regardless of completion order.
 func TestSkippedScanCountsAsProcessedInEitherOrder(t *testing.T) {
 	for _, skipFirst := range []bool{false, true} {
 		t.Run(fmt.Sprintf("skip first %v", skipFirst), func(t *testing.T) {
@@ -121,6 +127,8 @@ func TestSkippedScanCountsAsProcessedInEitherOrder(t *testing.T) {
 	}
 }
 
+// TestSkippedScanKeepsLastError verifies skipping via ErrNoLibrary or ErrFolderMissing preserves the target's prior
+// last_error.
 func TestSkippedScanKeepsLastError(t *testing.T) {
 	for _, reason := range []error{autoscan.ErrNoLibrary, autoscan.ErrFolderMissing} {
 		t.Run(reason.Error(), func(t *testing.T) {
@@ -149,6 +157,8 @@ func TestSkippedScanKeepsLastError(t *testing.T) {
 	}
 }
 
+// TestNegativeMinimumAgeWaitsForScanTime verifies a negative MinimumAge clamps to zero and still waits for future
+// scan timestamps.
 func TestNegativeMinimumAgeWaitsForScanTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		target := &fakeTarget{}
@@ -165,6 +175,8 @@ func TestNegativeMinimumAgeWaitsForScanTime(t *testing.T) {
 	})
 }
 
+// TestSkipOfOldRevisionCountsOnce verifies skipping an outdated revision when a newer event arrived counts the skip
+// only once on the final revision.
 func TestSkipOfOldRevisionCountsOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var proc *Processor
@@ -191,6 +203,7 @@ func TestSkipOfOldRevisionCountsOnce(t *testing.T) {
 	})
 }
 
+// TestSetAsideScanKeepsLastError verifies setting a scan aside preserves its last_error even after subsequent idle polls.
 func TestSetAsideScanKeepsLastError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		target := &fakeTarget{onScan: func(autoscan.Scan) error { return errors.New("400 Bad Request") }}
@@ -206,6 +219,8 @@ func TestSetAsideScanKeepsLastError(t *testing.T) {
 	})
 }
 
+// TestTargetThatRejectsEveryScanSetsAsideOnlyOne verifies a worker sets aside at most one scan before a successful
+// delivery.
 func TestTargetThatRejectsEveryScanSetsAsideOnlyOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		failure := errors.New("403 Forbidden")
@@ -228,6 +243,8 @@ func TestTargetThatRejectsEveryScanSetsAsideOnlyOne(t *testing.T) {
 	})
 }
 
+// TestUnavailableErrorsDoNotCountAsRejections verifies ErrTargetUnavailable failures do not advance the rejection
+// counter toward setting a scan aside.
 func TestUnavailableErrorsDoNotCountAsRejections(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		unavailable := fmt.Errorf("503 Service Unavailable: %w", autoscan.ErrTargetUnavailable)
@@ -265,6 +282,8 @@ func TestUnavailableErrorsDoNotCountAsRejections(t *testing.T) {
 	})
 }
 
+// TestNewerEventKeepsSetAsideAllowance verifies a new revision arriving during the final attempt preserves the
+// worker's allowance to set aside the new revision later.
 func TestNewerEventKeepsSetAsideAllowance(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var proc *Processor
@@ -293,6 +312,7 @@ func TestNewerEventKeepsSetAsideAllowance(t *testing.T) {
 	})
 }
 
+// assertAttempts fails t if target has not recorded exactly want scan attempts.
 func assertAttempts(t *testing.T, target *fakeTarget, want int) {
 	t.Helper()
 	target.mu.Lock()
@@ -302,6 +322,8 @@ func assertAttempts(t *testing.T, target *fakeTarget, want int) {
 	}
 }
 
+// TestNewRevisionStartsWithNoRejections verifies updating a scan's revision resets the worker's consecutive rejection
+// count.
 func TestNewRevisionStartsWithNoRejections(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		target := &fakeTarget{onScan: func(autoscan.Scan) error { return errors.New("bad request") }}

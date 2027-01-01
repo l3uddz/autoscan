@@ -175,6 +175,7 @@ func NewTarget(ctx context.Context, log zerolog.Logger, c Config, api API) (*Tar
 	return &Target{log: log, rewrite: rewrite, libraries: libraries, api: api}, nil
 }
 
+// Available delegates availability checking to the underlying media server API.
 func (t *Target) Available(ctx context.Context) error {
 	return t.api.Available(ctx)
 }

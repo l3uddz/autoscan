@@ -12,6 +12,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestHandler verifies Radarr webhook fixtures across Download, MovieFileDelete, MovieDelete, Rename, and error cases.
 func TestHandler(t *testing.T) {
 	type Given struct {
 		Config  Config

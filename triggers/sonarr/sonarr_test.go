@@ -12,6 +12,8 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestHandler verifies Sonarr webhook fixtures across Download, EpisodeFileDelete, Rename, SeriesDelete, Windows paths,
+// and malformed payloads.
 func TestHandler(t *testing.T) {
 	type Given struct {
 		Config  Config

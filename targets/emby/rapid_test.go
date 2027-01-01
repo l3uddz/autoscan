@@ -15,6 +15,8 @@ import (
 	"github.com/l3uddz/autoscan/targets/internal/media"
 )
 
+// TestRapidSelectableFoldersKeepLibraryNames verifies Libraries flattens generated Emby subfolder trees while preserving
+// library names and trailing slashes.
 func TestRapidSelectableFoldersKeepLibraryNames(t *testing.T) {
 	var libraries atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

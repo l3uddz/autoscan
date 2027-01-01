@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// TestWaitForConfigOpensExistingFile verifies waitForConfig opens a non-empty file immediately without logging a wait.
 func TestWaitForConfigOpensExistingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte("port: 3030\n"), 0o600); err != nil {
@@ -28,6 +29,8 @@ func TestWaitForConfigOpensExistingFile(t *testing.T) {
 	}
 }
 
+// TestWaitForConfigWaitsForMissingAndEmptyFile verifies loadConfig retries across missing and empty file states and
+// logs recovery once content is written.
 func TestWaitForConfigWaitsForMissingAndEmptyFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		logs := captureLogs(t)
@@ -54,6 +57,7 @@ func TestWaitForConfigWaitsForMissingAndEmptyFile(t *testing.T) {
 	})
 }
 
+// TestWaitForConfigReturnsOtherErrors verifies loadConfig surfaces non-ErrNotExist filesystem errors immediately.
 func TestWaitForConfigReturnsOtherErrors(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(parent, []byte("x"), 0o600); err != nil {

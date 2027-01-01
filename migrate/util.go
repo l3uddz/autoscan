@@ -11,6 +11,7 @@ import (
 	"strconv"
 )
 
+// migration represents a single parsed SQL migration file and its version number.
 type migration struct {
 	Version  int
 	Filename string
@@ -31,6 +32,7 @@ func migrationVersion(name string) (int, error) {
 	return strconv.Atoi(match[1])
 }
 
+// verify ensures the schema_migration tracking table exists in the database.
 func (m *Migrator) verify() error {
 	if _, err := m.db.ExecContext(context.Background(), sqlSchema); err != nil {
 		return fmt.Errorf("schema: %w", err)
@@ -38,6 +40,7 @@ func (m *Migrator) verify() error {
 	return nil
 }
 
+// versions returns the set of migration version numbers already recorded for component.
 func (m *Migrator) versions(component string) (map[int]bool, error) {
 	rows, err := m.db.QueryContext(context.Background(), sqlVersions, component)
 	if err != nil {
@@ -62,6 +65,7 @@ func (m *Migrator) versions(component string) (map[int]bool, error) {
 	return versions, nil
 }
 
+// exec runs migration.Schema and records its version for component within a single transaction.
 func (m *Migrator) exec(component string, migration *migration) error {
 	ctx := context.Background()
 	tx, err := m.db.BeginTx(ctx, nil)
@@ -87,6 +91,7 @@ func (m *Migrator) exec(component string, migration *migration) error {
 	return nil
 }
 
+// parse reads SQL files from m.dir in fsys, validates unique versions, and returns them sorted ascending.
 func (m *Migrator) parse(fsys fs.FS) ([]*migration, error) {
 	// parse migrations from filesystem
 	files, err := fs.ReadDir(fsys, m.dir)
@@ -134,6 +139,7 @@ func (m *Migrator) parse(fsys fs.FS) ([]*migration, error) {
 	return migrations, nil
 }
 
+// SQL statements used to create, query, and update the schema_migration tracking table.
 const (
 	sqlSchema        = `CREATE TABLE IF NOT EXISTS schema_migration (component VARCHAR(255) NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (component, version))`
 	sqlVersions      = `SELECT version FROM schema_migration WHERE component = ?`

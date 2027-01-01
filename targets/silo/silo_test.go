@@ -20,8 +20,10 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// testToken is the API token accepted by fakeSilo in tests.
 const testToken = "sa_0123456789abcdef"
 
+// fakeLibrary represents one Silo library returned by fakeSilo's /api/v2/libraries endpoint.
 type fakeLibrary struct {
 	ID      int      `json:"id,string"`
 	Name    string   `json:"name"`
@@ -46,6 +48,7 @@ type fakeSilo struct {
 	scans []string
 }
 
+// start launches an httptest.Server serving f and registers its cleanup on t.
 func (f *fakeSilo) start(t *testing.T) string {
 	t.Helper()
 	srv := httptest.NewServer(f.handler())
@@ -53,6 +56,7 @@ func (f *fakeSilo) start(t *testing.T) string {
 	return srv.URL
 }
 
+// handler returns an HTTP handler implementing Silo v2 authentication, capabilities, libraries, and scan routes.
 func (f *fakeSilo) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v2/libraries", f.listLibraries)
@@ -79,6 +83,7 @@ func (f *fakeSilo) handler() http.Handler {
 	})
 }
 
+// listLibraries writes the JSON items array of f.libraries.
 func (f *fakeSilo) listLibraries(w http.ResponseWriter, _ *http.Request) {
 	body, err := json.Marshal(f.libraries)
 	if err != nil {
@@ -88,6 +93,7 @@ func (f *fakeSilo) listLibraries(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, `{"items":%s}`, body)
 }
 
+// scan validates the scan request against f's libraries, permissions, and existing folders and records accepted scans.
 func (f *fakeSilo) scan(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		LibraryID string `json:"library_id"`
@@ -129,12 +135,14 @@ func (f *fakeSilo) scan(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, `{"status":"accepted","mode":%q,"library_id":%q}`, mode, body.LibraryID)
 }
 
+// writeProblem writes an RFC 9457 application/problem+json error response.
 func writeProblem(w http.ResponseWriter, status int, code string, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
 	fmt.Fprintf(w, `{"type":"https://siloserver.org/docs/api/v2/problems/%s","status":%d,"detail":%q}`, code, status, detail)
 }
 
+// captureLog redirects the global zerolog logger into a buffer for the duration of t.
 func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
@@ -144,6 +152,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
+// TestScan verifies Silo scanning across rewrites, multiple/nested libraries, disabled libraries, deletions, and denied paths.
 func TestScan(t *testing.T) {
 	tv := fakeLibrary{ID: 1, Name: "TV", Paths: []string{"/mnt/tv"}, Enabled: true}
 	tv4k := fakeLibrary{ID: 2, Name: "TV 4K", Paths: []string{"/mnt/tv"}, Enabled: true}
@@ -246,6 +255,7 @@ func TestScan(t *testing.T) {
 	}
 }
 
+// TestScanReportsFolderInNoEnabledLibrary verifies folders belonging only to disabled or unconfigured libraries return ErrNoLibrary.
 func TestScanReportsFolderInNoEnabledLibrary(t *testing.T) {
 	silo := &fakeSilo{
 		libraries: []fakeLibrary{
@@ -269,6 +279,7 @@ func TestScanReportsFolderInNoEnabledLibrary(t *testing.T) {
 	}
 }
 
+// TestAvailable verifies Available succeeds when Silo reports state "available" and returns ErrTargetUnavailable otherwise.
 func TestAvailable(t *testing.T) {
 	for state, want := range map[string]error{
 		"available":      nil,
@@ -287,6 +298,7 @@ func TestAvailable(t *testing.T) {
 	}
 }
 
+// TestNewReportsInvalidToken verifies New surfaces an invalid-token error when Silo rejects the configured token.
 func TestNewReportsInvalidToken(t *testing.T) {
 	_, err := New(t.Context(), Config{URL: new(fakeSilo).start(t), Token: "sa_other"})
 	if err == nil || !strings.Contains(err.Error(), "invalid silo token") {

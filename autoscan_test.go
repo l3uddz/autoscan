@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// TestRewriter verifies rewrite matching order, capture expansion, Unicode paths, and passthrough behavior.
 func TestRewriter(t *testing.T) {
 	type Test struct {
 		Name     string
@@ -101,6 +102,7 @@ func TestRewriter(t *testing.T) {
 
 }
 
+// TestFilterer verifies include/exclude filtering and that exclude rules take precedence over includes.
 func TestFilterer(t *testing.T) {
 	type Test struct {
 		Name     string
@@ -163,6 +165,7 @@ func TestFilterer(t *testing.T) {
 	}
 }
 
+// TestRewriterCopiesRules verifies mutating the caller's slice after NewRewriter does not affect rewriting.
 func TestRewriterCopiesRules(t *testing.T) {
 	rules := []Rewrite{{From: "^/data/", To: "/mnt/"}}
 	rewriter, err := NewRewriter(rules)
@@ -176,6 +179,7 @@ func TestRewriterCopiesRules(t *testing.T) {
 	}
 }
 
+// TestInvalidPatternsReturnErrors verifies invalid regex patterns fail NewRewriter and NewFilterer with descriptive errors.
 func TestInvalidPatternsReturnErrors(t *testing.T) {
 	const invalid = "(unclosed"
 

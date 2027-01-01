@@ -10,6 +10,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// Status is the JSON-serializable health and delivery snapshot reported by Processor.Status.
 type Status struct {
 	CanDeliver       bool             `json:"can_deliver"`
 	Blockers         []string         `json:"blockers"`
@@ -17,6 +18,7 @@ type Status struct {
 	Targets          []DeliveryStatus `json:"targets"`
 }
 
+// DeliveryStatus is the JSON-serializable per-target queue and retry snapshot included in Status.
 type DeliveryStatus struct {
 	ID        string     `json:"id"`
 	Pending   int        `json:"pending"`
@@ -24,6 +26,7 @@ type DeliveryStatus struct {
 	NextRetry *time.Time `json:"next_retry"`
 }
 
+// Status returns the current delivery readiness, active blockers, oldest pending scan age, and per-target state.
 func (p *Processor) Status(ctx context.Context) Status {
 	status := Status{Blockers: []string{}, Targets: []DeliveryStatus{}}
 	// Start the anchor check before the database read, so that a slow check
@@ -56,6 +59,7 @@ func (p *Processor) Status(ctx context.Context) Status {
 	return status
 }
 
+// deliveryStatuses maps persisted TargetStatus records to public DeliveryStatus entries and reports if any target is ready.
 func (p *Processor) deliveryStatuses(targets []TargetStatus, now time.Time) ([]DeliveryStatus, bool) {
 	byID := make(map[string]TargetStatus, len(targets))
 	for _, target := range targets {
@@ -81,6 +85,7 @@ func (p *Processor) deliveryStatuses(targets []TargetStatus, now time.Time) ([]D
 	return deliveries, ready
 }
 
+// publicTargetError redacts internal target errors to either ErrTargetUnavailable or a generic request-failure message.
 func publicTargetError(message string) string {
 	// Target errors can include URLs, headers, or response bodies with credentials.
 	if message == "" {
@@ -93,6 +98,7 @@ func publicTargetError(message string) string {
 	return "target request failed"
 }
 
+// queueStatus reads target statuses and the oldest queued scan time inside a read-only transaction.
 func (store *datastore) queueStatus(ctx context.Context) ([]TargetStatus, time.Time, bool, error) {
 	// A read-only transaction takes no write lock, so /status answers while
 	// another process writes.
@@ -110,6 +116,7 @@ func (store *datastore) queueStatus(ctx context.Context) ([]TargetStatus, time.T
 	return targets, oldest, ok, err
 }
 
+// oldestPendingScan returns the earliest queued scan timestamp in tx, or false when the queue is empty.
 func oldestPendingScan(ctx context.Context, tx *sql.Tx) (time.Time, bool, error) {
 	// The datastore stores scan times in UTC, so the text order is time order.
 	// The scan_time index gives the oldest row without a sort.

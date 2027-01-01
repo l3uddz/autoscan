@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// TestNewDoesNotLogURLPassword verifies failed Emby startup requests redact passwords from trace logs.
 func TestNewDoesNotLogURLPassword(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -34,6 +35,7 @@ func TestNewDoesNotLogURLPassword(t *testing.T) {
 	}
 }
 
+// TestAvailableRejectsInvalidToken verifies Available sends X-Emby-Token to /emby/System/Info and reports 401 errors.
 func TestAvailableRejectsInvalidToken(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/emby/System/Info" || r.Header.Get("X-Emby-Token") != "expired" {

@@ -10,6 +10,8 @@ import (
 	"pgregory.net/rapid"
 )
 
+// TestRapidMigrationResumesAfterRollback verifies a failing migration rolls back cleanly and subsequent Migrate runs
+// apply remaining versions idempotently once fixed.
 func TestRapidMigrationResumesAfterRollback(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		versions := rapid.SliceOfNDistinct(rapid.IntRange(1, 120), 2, 7, rapid.ID[int]).Draw(t, "versions")
@@ -54,6 +56,7 @@ func TestRapidMigrationResumesAfterRollback(t *testing.T) {
 	})
 }
 
+// checkHistory asserts the history table contains exactly the expected applied versions in insertion order.
 func checkHistory(t *rapid.T, db *sql.DB, want []int) {
 	rows, err := db.Query("SELECT version FROM history ORDER BY rowid")
 	if err != nil {

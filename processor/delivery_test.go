@@ -16,6 +16,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestTargetDeliveryRecoversAfterRestart verifies pending deliveries and retry deadlines survive a processor restart.
 func TestTargetDeliveryRecoversAfterRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "autoscan.db")
@@ -91,6 +92,7 @@ func TestTargetDeliveryRecoversAfterRestart(t *testing.T) {
 	})
 }
 
+// TestScanFailureRetriesOnlyItsTarget verifies delivery failures back off and retry only the failing target.
 func TestScanFailureRetriesOnlyItsTarget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		healthy, flaky := &fakeTarget{}, &fakeTarget{}
@@ -136,6 +138,7 @@ func TestScanFailureRetriesOnlyItsTarget(t *testing.T) {
 	})
 }
 
+// TestAddWakesIdleWorkersImmediately verifies non-empty Add batches wake idle workers immediately while empty ones do not.
 func TestAddWakesIdleWorkersImmediately(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		first, second := &fakeTarget{}, &fakeTarget{}
@@ -168,6 +171,7 @@ func TestAddWakesIdleWorkersImmediately(t *testing.T) {
 	})
 }
 
+// TestNegativeScanDelayUsesZero verifies New clamps a negative ScanDelay configuration to zero.
 func TestNegativeScanDelayUsesZero(t *testing.T) {
 	proc := testProcessorWithConfig(t, Config{ScanDelay: -time.Second})
 	if proc.scanDelay != 0 {
@@ -175,6 +179,7 @@ func TestNegativeScanDelayUsesZero(t *testing.T) {
 	}
 }
 
+// TestRecordFailureStopsWhenContextCancelsDuringLock verifies recordFailure honors context deadlines while SQLite is locked.
 func TestRecordFailureStopsWhenContextCancelsDuringLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "autoscan.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate&_pragma=busy_timeout(5000)")
@@ -210,6 +215,7 @@ func TestRecordFailureStopsWhenContextCancelsDuringLock(t *testing.T) {
 	}
 }
 
+// TestMissingAnchorPausesAllTargets verifies missing anchor files pause all target workers until the anchor reappears.
 func TestMissingAnchorPausesAllTargets(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		first, second := &fakeTarget{}, &fakeTarget{}
@@ -237,6 +243,7 @@ func TestMissingAnchorPausesAllTargets(t *testing.T) {
 	})
 }
 
+// TestHungAnchorCheckPausesDeliveryUntilItFinishes verifies a single shared anchor probe blocks delivery until it completes.
 func TestHungAnchorCheckPausesDeliveryUntilItFinishes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		first, second := &fakeTarget{}, &fakeTarget{}
@@ -273,6 +280,7 @@ func TestHungAnchorCheckPausesDeliveryUntilItFinishes(t *testing.T) {
 	})
 }
 
+// TestHungAnchorCheckTimesOut verifies waitForAnchors fails with errAnchorUnavailable after anchorTimeout.
 func TestHungAnchorCheckTimesOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		proc := testProcessorWithConfig(t, Config{Anchors: []string{filepath.Join(t.TempDir(), "mount.anchor")}})
@@ -289,6 +297,7 @@ func TestHungAnchorCheckTimesOut(t *testing.T) {
 	})
 }
 
+// TestHungAnchorCheckDoesNotBlockShutdown verifies cancelling Run returns immediately even during a hung anchor probe.
 func TestHungAnchorCheckDoesNotBlockShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		target := &fakeTarget{}
@@ -311,6 +320,7 @@ func TestHungAnchorCheckDoesNotBlockShutdown(t *testing.T) {
 	})
 }
 
+// TestTargetRetriesStayAtOneHour verifies exponential target retry delays double from 15s and cap at one hour.
 func TestTargetRetriesStayAtOneHour(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		target := &fakeTarget{err: errors.New("offline")}
@@ -330,6 +340,7 @@ func TestTargetRetriesStayAtOneHour(t *testing.T) {
 	})
 }
 
+// startProcessor runs proc in a background goroutine, waits for it to settle, and returns a stop function.
 func startProcessor(t *testing.T, proc *Processor) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -363,10 +374,12 @@ func finishAnchorCheck(proc *Processor, hung *anchorProbe) {
 	close(hung.done)
 }
 
+// connectedTarget builds a Target with id whose Open callback returns target immediately.
 func connectedTarget(id string, target autoscan.Target) Target {
 	return Target{ID: id, Open: func(context.Context) (autoscan.Target, error) { return target, nil }}
 }
 
+// assertDelivered verifies target received scans matching folders in exact order.
 func assertDelivered(t *testing.T, target *fakeTarget, folders ...string) {
 	t.Helper()
 	target.mu.Lock()
@@ -381,6 +394,7 @@ func assertDelivered(t *testing.T, target *fakeTarget, folders ...string) {
 	}
 }
 
+// assertTargetStatus asserts the stored pending count, last error, and next retry time for target id.
 func assertTargetStatus(t *testing.T, proc *Processor, id string, pending int, lastError string, nextRetry time.Time) {
 	t.Helper()
 	statuses, _, _, err := proc.store.queueStatus(t.Context())
@@ -398,6 +412,7 @@ func assertTargetStatus(t *testing.T, proc *Processor, id string, pending int, l
 	t.Fatalf("missing status for %q in %+v", id, statuses)
 }
 
+// testProcessorWithConfig builds a Processor backed by an in-memory SQLite database for t.
 func testProcessorWithConfig(t *testing.T, cfg Config) *Processor {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
@@ -408,6 +423,7 @@ func testProcessorWithConfig(t *testing.T, cfg Config) *Processor {
 	return processorWithDB(t, db, cfg)
 }
 
+// processorWithDB initializes a single-connection Processor using db and cfg for t.
 func processorWithDB(t *testing.T, db *sql.DB, cfg Config) *Processor {
 	t.Helper()
 	db.SetMaxOpenConns(1)
@@ -419,6 +435,7 @@ func processorWithDB(t *testing.T, db *sql.DB, cfg Config) *Processor {
 	return proc
 }
 
+// TestShutdownStopsScanWithoutRecordingFailure verifies cancelling an in-flight scan keeps it queued without setting last_error.
 func TestShutdownStopsScanWithoutRecordingFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		target := &blockingTarget{}
@@ -439,13 +456,16 @@ func TestShutdownStopsScanWithoutRecordingFailure(t *testing.T) {
 // HTTP request to a server that does not answer.
 type blockingTarget struct{}
 
+// Available reports blockingTarget as available.
 func (blockingTarget) Available(context.Context) error { return nil }
 
+// Scan blocks until ctx is canceled and then returns ctx.Err() wrapped with ErrTargetUnavailable.
 func (blockingTarget) Scan(ctx context.Context, _ autoscan.Scan) error {
 	<-ctx.Done()
 	return fmt.Errorf("%w: %w", ctx.Err(), autoscan.ErrTargetUnavailable)
 }
 
+// TestIdleDeliveryWritesOnlyToEndARetry verifies idle polls avoid writes unless clearing a previous retry delay.
 func TestIdleDeliveryWritesOnlyToEndARetry(t *testing.T) {
 	target := connectedTarget("plex", &fakeTarget{})
 	proc := testProcessorWithConfig(t, Config{Targets: []Target{target}})
@@ -471,6 +491,7 @@ func TestIdleDeliveryWritesOnlyToEndARetry(t *testing.T) {
 	assertTargetStatus(t, proc, "plex", 0, "offline", time.Time{})
 }
 
+// TestDeliveryReportsFailureToSaveRetry verifies deliver returns the original target failure when persisting retry state fails.
 func TestDeliveryReportsFailureToSaveRetry(t *testing.T) {
 	failure := errors.New("offline")
 	target := connectedTarget("plex", &fakeTarget{err: failure})

@@ -13,6 +13,7 @@ import (
 	"github.com/l3uddz/autoscan"
 )
 
+// TestHandler verifies Lidarr webhook fixtures map to expected rewritten scans, no-op events, and HTTP 400 errors.
 func TestHandler(t *testing.T) {
 	type Given struct {
 		Config  Config

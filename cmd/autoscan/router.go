@@ -112,11 +112,13 @@ type statusReport struct {
 	Inotify []inotifyStatus `json:"inotify"`
 }
 
+// inotifyStatus pairs an indexed inotify trigger identifier with its watch status snapshot.
 type inotifyStatus struct {
 	ID string `json:"id"`
 	inotify.Status
 }
 
+// statusHandler returns an HTTP handler that serves GET /status with processor and inotify status JSON.
 func statusHandler(proc *processor.Processor, watchers []*inotify.Trigger) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

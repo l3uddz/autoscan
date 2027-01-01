@@ -18,6 +18,7 @@ type fakeServer struct {
 	loads     int
 }
 
+// load increments the load counter and returns the configured libraries and error.
 func (s *fakeServer) load(context.Context) ([]Library, error) {
 	s.loads++
 	return s.libraries, s.err
@@ -34,6 +35,7 @@ func newTestList(t *testing.T, server *fakeServer) *LibraryList {
 	return list
 }
 
+// matchNames resolves the matching libraries for folder and returns their deduplicated names.
 func matchNames(t *testing.T, list *LibraryList, folder string) []string {
 	t.Helper()
 	libs, err := list.Matching(t.Context(), folder)
@@ -43,6 +45,8 @@ func matchNames(t *testing.T, list *LibraryList, folder string) []string {
 	return Names(libs)
 }
 
+// TestLibraryListFindsLibraryAddedAfterLoad verifies Matching reloads libraries after minReloadInterval to discover newly
+// added libraries.
 func TestLibraryListFindsLibraryAddedAfterLoad(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		server := &fakeServer{libraries: []Library{NewLibrary(1, "TV", "/mnt/tv")}}
@@ -60,6 +64,8 @@ func TestLibraryListFindsLibraryAddedAfterLoad(t *testing.T) {
 	})
 }
 
+// TestLibraryListReloadsForUnmatchedFolderOncePerInterval verifies an unmatched folder caches its miss for
+// folderReloadInterval before triggering another reload.
 func TestLibraryListReloadsForUnmatchedFolderOncePerInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		server := &fakeServer{libraries: []Library{NewLibrary(1, "TV", "/mnt/tv")}}
@@ -87,6 +93,8 @@ func TestLibraryListReloadsForUnmatchedFolderOncePerInterval(t *testing.T) {
 	})
 }
 
+// TestLibraryListLimitsReloadRate verifies Matching suppresses reloads within minReloadInterval without caching the
+// unmatched folder.
 func TestLibraryListLimitsReloadRate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		server := &fakeServer{libraries: []Library{NewLibrary(1, "TV", "/mnt/tv")}}
@@ -106,6 +114,8 @@ func TestLibraryListLimitsReloadRate(t *testing.T) {
 	})
 }
 
+// TestLibraryListReturnsReloadError verifies reload errors propagate within minReloadInterval while known libraries
+// remain matchable.
 func TestLibraryListReturnsReloadError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		server := &fakeServer{libraries: []Library{NewLibrary(1, "TV", "/mnt/tv")}}

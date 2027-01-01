@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// TestOpenDatabaseKeepsPathCharacters verifies database paths containing ?, #, and % characters open literally.
 func TestOpenDatabaseKeepsPathCharacters(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auto?scan #1 %41.db")
 	db, err := openDatabase(t.Context(), path)
@@ -21,6 +22,7 @@ func TestOpenDatabaseKeepsPathCharacters(t *testing.T) {
 	}
 }
 
+// TestOpenDatabaseSetsPragmas verifies openDatabase configures busy_timeout=5000 and temp_store=MEMORY.
 func TestOpenDatabaseSetsPragmas(t *testing.T) {
 	db, err := openDatabase(t.Context(), filepath.Join(t.TempDir(), "autoscan.db"))
 	if err != nil {
@@ -41,6 +43,8 @@ func TestOpenDatabaseSetsPragmas(t *testing.T) {
 	}
 }
 
+// TestOpenDatabaseWaitsForAnotherWriter verifies openDatabase uses immediate transactions that wait for another
+// writer's lock instead of failing immediately.
 func TestOpenDatabaseWaitsForAnotherWriter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "autoscan.db")
 	db, err := openDatabase(t.Context(), path)
@@ -89,6 +93,7 @@ func TestOpenDatabaseWaitsForAnotherWriter(t *testing.T) {
 	}
 }
 
+// TestOpenDatabaseFailsForMissingDirectory verifies openDatabase returns an error when the parent directory is missing.
 func TestOpenDatabaseFailsForMissingDirectory(t *testing.T) {
 	if _, err := openDatabase(t.Context(), filepath.Join(t.TempDir(), "missing", "autoscan.db")); err == nil {
 		t.Error("openDatabase returned nil error for a missing directory")
