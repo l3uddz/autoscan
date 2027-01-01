@@ -80,8 +80,20 @@ func Classify(n int) string {
 		t.Fatalf("expected pre-push hook to skip tag push, got %v:\n%s", tagErr, tagOut)
 	}
 
-	// Switch back to feat for working-tree scenarios.
+	// Switch back to feat and verify an uncommitted .gremlins.yaml excluding
+	// ^lib/ cannot bypass the hook for committed feat (oid == HEAD): the hook
+	// must fall back to an isolated clone of the committed tree and still fail.
 	mustGit(t, tempRepo, "checkout", "feat")
+	gremlinsPath := filepath.Join(tempRepo, ".gremlins.yaml")
+	writeFile(t, gremlinsPath, "unleash:\n  exclude-files:\n    - '^lib/'\n")
+	dirtyCfgOut, dirtyCfgErr := runHook(t, tempRepo, emptyModCache, "refs/heads/feat "+featOID+" refs/heads/feat 0000000000000000000000000000000000000000\n")
+	if dirtyCfgErr == nil {
+		t.Fatalf("expected pre-push hook to ignore uncommitted .gremlins.yaml and fail on committed lib/lib.go:6, got:\n%s", dirtyCfgOut)
+	}
+	if !strings.Contains(dirtyCfgOut, "lib/lib.go:6") {
+		t.Fatalf("expected pre-push hook with dirty .gremlins.yaml to report lib/lib.go:6, got:\n%s", dirtyCfgOut)
+	}
+	mustGit(t, tempRepo, "checkout", "--", ".gremlins.yaml")
 
 	// 3. Bare //norapid: with no reason must FAIL immediately.
 	writeFile(t, libPath, `package lib

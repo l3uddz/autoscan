@@ -42,7 +42,7 @@ if [[ -z "$base" ]]; then
 fi
 
 head_oid="$(git rev-parse --verify --quiet HEAD 2>/dev/null || true)"
-dirty_go="$(GIT_CONFIG_GLOBAL=/dev/null git -c core.quotepath=false status --porcelain -- '*.go')"
+dirty_tree="$(GIT_CONFIG_GLOBAL=/dev/null git -c core.quotepath=false status --porcelain)"
 
 run_rapid_diff_in() {
   local workdir="$1"
@@ -76,8 +76,9 @@ for oid in "${pushed_oids[@]}"; do
     continue
   fi
 
-  # Fast path: the pushed OID matches a clean Go checkout, so verify in place.
-  if [[ "$oid" == "$head_oid" && -z "$dirty_go" ]]; then
+  # Fast path: the pushed OID matches a completely clean checkout (no modified,
+  # staged, or untracked files such as .gremlins.yaml, go.mod, or *.go).
+  if [[ "$oid" == "$head_oid" && -z "$dirty_tree" ]]; then
     run_rapid_diff_in "$PWD" "$merge_base"
     continue
   fi
